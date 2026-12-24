@@ -1,4 +1,5 @@
 #import "Store.h"
+#include "bars.h"
 static int bad;
 #define OK(c, ...) do { if (c) printf("ok   "); else { printf("FAIL "); bad++; } printf(__VA_ARGS__); puts(""); } while (0)
 static NSString *port;
@@ -21,6 +22,13 @@ int main(int c, char **v) { @autoreleasepool {
 	port = @(v[1]);
 	NSString *dir = @(v[2]);
 	Store *s = [[Store alloc] initWithFolder:dir];
+	static uint8_t px[40][30][4];
+	int bx, by;
+	bars(px[0][0], 30, 40, 120, &bx, &by);
+	OK(bx == 0 && by == 0, "an all black photo is left alone");
+	for (int i = 10; i < 30; i++) for (int j = 0; j < 30; j++) px[i][j][1] = 200;
+	bars(px[0][0], 30, 40, 120, &bx, &by);
+	OK(bx == 0 && by == 10, "black bars above and below a wide photo found");
 	OK(s.sources.count == 0 && s.seconds == 10, "defaults without a config");
 	OK(![Store cleanURL:@"  "] && ![Store cleanURL:@"ftp://x/"] && ![Store cleanURL:@"https://"], "bad addresses refused");
 	OK([[Store cleanURL:@" photos.example.com "] isEqual:@"https://photos.example.com/"], "https:// added");
@@ -61,6 +69,34 @@ int main(int c, char **v) { @autoreleasepool {
 	OK(!there(cache), "a deleted source's photos are removed");
 	OK([Store photoIDsIn:[@"{\"photos\":[{\"id\":\"../../x\"},{\"id\":\"good-1\"},7]}" dataUsingEncoding:4]].count == 1, "ids that are no file names are dropped");
 	OK(![Store photoIDsIn:[@"<html>login</html>" dataUsingEncoding:4]], "a login page is no list");
+	set(@"n=6");
+	Source *x = [s addSourceNamed:@"X" url:[Store cleanURL:[NSString stringWithFormat:@"http://127.0.0.1:%@/frame/?album_id=a1", port]]];
+	Source *y = [s addSourceNamed:@"Y" url:x.url], *z = [s addSourceNamed:@"Z" url:x.url];
+	OK(check(s) && count(s) == 18 && [s.showing isEqual:ShowAll], "all albums by default: 3 x 6 photos");
+	CGSize T = CGSizeMake(L.height, L.width);
+	OK([s photosForSize:T].count == 18, "turned: the other side's photos until its own are here");
+	NSString *one = [s photosForSize:L][0], *w = [one.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent stringByAppendingFormat:@"/%dx%d", (int)T.width, (int)T.height];
+	[[NSFileManager defaultManager] createDirectoryAtPath:w withIntermediateDirectories:YES attributes:nil error:NULL];
+	[[NSFileManager defaultManager] copyItemAtPath:one toPath:[w stringByAppendingPathComponent:one.lastPathComponent] error:NULL];
+	OK([s photosForSize:T].count == 18, "turned: one of its own is no reason to show only that one");
+	s.showDefault = x.sid;
+	OK(count(s) == 6 && [[s photosForSize:L][0] rangeOfString:x.sid].length, "pinned to one");
+	Mix *m = [Mix new]; m.mid = @"m1"; m.name = @"X + Y"; m.sids = @[x.sid, y.sid]; [s.mixes addObject:m];
+	s.showNow = @"m1";
+	OK(count(s) == 12 && [[s nameOf:s.showing] isEqual:@"X + Y"] && s.choices.count == 5, "a mix of two, for now");
+	[s save]; s = [[Store alloc] initWithFolder:dir]; x = s.sources[0]; y = s.sources[1]; z = s.sources[2];
+	OK([s.showing isEqual:x.sid] && s.mixes.count == 1 && count(s) == 6, "after a restart: the default again, the mix kept");
+	x.enabled = NO;
+	OK([s.showing isEqual:ShowAll] && count(s) == 12 && s.choices.count == 4, "default switched off: all the others");
+	x.enabled = YES; s.showNow = @"m1";
+	OK(count(s) == 12, "switched on again");
+	NSString *was = x.sid; [s moveSource:x to:[x.url stringByAppendingString:@"&b=1"]];
+	OK(![x.sid isEqual:was] && [s.showDefault isEqual:x.sid] && [s.mixes[0].sids[0] isEqual:x.sid], "new address: still the default and in the mix");
+	[s removeSource:x];
+	OK([s.showing isEqual:@"m1"] && count(s) == 6, "deleted source leaves the mix");
+	[s removeSource:y];
+	OK(!s.mixes.count && [s.showing isEqual:ShowAll] && count(s) == 6, "an empty mix goes, all albums instead");
+	(void)z;
 	s.night = YES; s.nightStart = 22 * 60; s.nightEnd = 7 * 60;
 	OK([s isNightAt:at(23, 0)] && [s isNightAt:at(6, 59)] && ![s isNightAt:at(7, 0)] && ![s isNightAt:at(12, 0)], "night past midnight");
 	s.nightStart = 60; s.nightEnd = 120;

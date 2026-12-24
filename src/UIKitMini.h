@@ -7,7 +7,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 typedef struct { CGFloat top, left, bottom, right; } UIEdgeInsets;
-@class UIView, UIWindow, UIViewController, UITableView, UITableViewCell, UIFont, UIColor, UIImage;
+@class UIView, UIWindow, UIViewController, UINavigationController, UITableView, UITableViewCell, UIFont, UIColor, UIImage;
 
 enum { UIFlexWidth = 1 << 1, UIFlexHeight = 1 << 4, UIFlexLeft = 1 << 0, UIFlexRight = 1 << 2,
        UIFlexTop = 1 << 3, UIFlexBottom = 1 << 5 };
@@ -20,7 +20,8 @@ enum { UIAlertControllerStyleAlert = 1 };
 enum { UIAlertActionStyleDefault = 0, UIAlertActionStyleCancel = 1, UIAlertActionStyleDestructive = 2 };
 enum { UITableViewStyleGrouped = 1 };
 enum { UITableViewCellStyleValue1 = 1, UITableViewCellStyleSubtitle = 3 };
-enum { UITableViewCellAccessoryNone = 0, UITableViewCellAccessoryDisclosureIndicator = 1 };
+enum { UITableViewCellAccessoryNone = 0, UITableViewCellAccessoryDisclosureIndicator = 1,
+       UITableViewCellAccessoryCheckmark = 3, UITableViewCellAccessoryDetailButton = 4 };
 enum { UITableViewCellSelectionStyleNone = 0 };
 enum { UISwipeRight = 1, UISwipeLeft = 2 };
 enum { UIKeyboardTypeURL = 3 };
@@ -39,6 +40,8 @@ enum { UIInterfaceOrientationMaskAll = 30 };
 @end
 @interface UIImage : NSObject
 + (nullable UIImage *)imageWithContentsOfFile:(NSString *)p;
++ (UIImage *)imageWithCGImage:(CGImageRef)i;
+@property(readonly, nullable) CGImageRef CGImage;
 @property(readonly) CGSize size;
 - (void)drawAtPoint:(CGPoint)p;
 @end
@@ -99,13 +102,16 @@ void UIGraphicsEndImageContext(void);
 @property(strong) UIView *view; @property(copy, nullable) NSString *title;
 @property NSInteger modalPresentationStyle;
 @property(readonly, nullable) UIViewController *presentedViewController;
-@property(readonly) id navigationItem;
+@property(readonly) id navigationItem; @property(readonly, nullable) UINavigationController *navigationController;
 - (void)viewDidLoad; - (void)viewDidLayoutSubviews; - (void)viewWillAppear:(BOOL)a; - (void)viewDidDisappear:(BOOL)a;
 - (void)presentViewController:(UIViewController *)v animated:(BOOL)a completion:(void (^_Nullable)(void))c;
 - (void)dismissViewControllerAnimated:(BOOL)a completion:(void (^_Nullable)(void))c;
 @end
 @interface UINavigationController : UIViewController
 - (instancetype)initWithRootViewController:(UIViewController *)v;
+@property(readonly) NSArray<UIViewController *> *viewControllers;
+- (void)pushViewController:(UIViewController *)v animated:(BOOL)a;
+- (nullable UIViewController *)popViewControllerAnimated:(BOOL)a;
 @end
 @interface UIBarButtonItem : NSObject
 - (instancetype)initWithBarButtonSystemItem:(NSInteger)i target:(nullable id)t action:(nullable SEL)a;
@@ -128,7 +134,7 @@ void UIGraphicsEndImageContext(void);
 @end
 @interface UITableViewCell : UIView
 - (instancetype)initWithStyle:(NSInteger)s reuseIdentifier:(nullable NSString *)r;
-@property(readonly, nullable) UILabel *textLabel, *detailTextLabel;
+@property(readonly, nullable) UILabel *textLabel, *detailTextLabel; @property(readonly) UIView *contentView;
 @property(strong, nullable) UIView *accessoryView; @property NSInteger accessoryType, selectionStyle;
 @end
 @interface UITableView : UIView
@@ -139,6 +145,9 @@ void UIGraphicsEndImageContext(void);
 @property(strong) UITableView *tableView;
 @end
 
+@interface UIDevice : NSObject
++ (UIDevice *)currentDevice;
+@end
 @interface UIScreen : NSObject
 + (UIScreen *)mainScreen;
 @property(readonly) CGRect bounds; @property CGFloat brightness;

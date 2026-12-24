@@ -11,7 +11,11 @@ NSString *const StoreChanged = @"StoreChanged";
 #endif
 #define KEEP_FREE        (500ULL << 20)
 
+NSString *const ShowAll = @"all";
+
 @implementation Source
+@end
+@implementation Mix
 @end
 
 @implementation Store {
@@ -26,6 +30,7 @@ NSString *const StoreChanged = @"StoreChanged";
 		return nil;
 	_folder = [folder copy];
 	_sources = [NSMutableArray new];
+	_mixes = [NSMutableArray new];
 	_queue = dispatch_queue_create("sync", DISPATCH_QUEUE_SERIAL);
 	NSURLSessionConfiguration *c = [NSURLSessionConfiguration ephemeralSessionConfiguration];
 	c.timeoutIntervalForRequest = 30;
@@ -104,6 +109,20 @@ static double num(NSDictionary *d, NSString *k, double def, double lo, double hi
 		s.enabled = num(d, @"enabled", 1, 0, 1) != 0;
 		[_sources addObject:s];
 	}
+	for (id o in kind(c[@"mixes"], [NSArray class])) {
+		NSDictionary *d = kind(o, [NSDictionary class]);
+		Mix *m = [Mix new];
+		m.mid = kind(d[@"id"], [NSString class]);
+		m.name = kind(d[@"name"], [NSString class]) ?: @"Mix";
+		NSMutableArray *sids = [NSMutableArray new];
+		for (id i in kind(d[@"sources"], [NSArray class]))
+			if ([self source:kind(i, [NSString class])])
+				[sids addObject:i];
+		m.sids = sids;
+		if (m.mid.length && sids.count)
+			[_mixes addObject:m];
+	}
+	_showDefault = kind(c[@"show"], [NSString class]) ?: ShowAll;
 	_seconds = num(c, @"seconds", 10, 3, 3600);
 	_fade = num(c, @"fade", 1, 0, 5);
 	_syncMinutes = num(c, @"syncMinutes", 15, 5, 1440);
@@ -126,7 +145,10 @@ static double num(NSDictionary *d, NSString *k, double def, double lo, double hi
 	NSMutableArray *a = [NSMutableArray new];
 	for (Source *s in _sources)
 		[a addObject:@{@"id": s.sid, @"name": s.name, @"url": s.url, @"enabled": @(s.enabled)}];
-	[self write:@{@"sources": a, @"seconds": @(_seconds), @"fade": @(_fade), @"syncMinutes": @(_syncMinutes),
+	NSMutableArray *mixes = [NSMutableArray new];
+	for (Mix *m in _mixes)
+		[mixes addObject:@{@"id": m.mid, @"name": m.name, @"sources": m.sids}];
+	[self write:@{@"sources": a, @"mixes": mixes, @"show": _showDefault ?: ShowAll, @"seconds": @(_seconds), @"fade": @(_fade), @"syncMinutes": @(_syncMinutes),
 		      @"shuffle": @(_shuffle), @"night": @(_night), @"nightStart": @(_nightStart),
 		      @"nightEnd": @(_nightEnd)} to:@"config.json"];
 }
@@ -170,6 +192,87 @@ static double num(NSDictionary *d, NSString *k, double def, double lo, double hi
 	return s;
 }
 
+- (void)removeSource:(Source *)source
+{
+	[_sources removeObject:source];
+	for (Mix *m in [_mixes copy]) {
+		NSMutableArray *s = [m.sids mutableCopy];
+		[s removeObject:source.sid];
+		m.sids = s;
+		if (!s.count)
+			[_mixes removeObject:m];
+	}
+}
+
+- (void)moveSource:(Source *)source to:(NSString *)url
+{
+	if ([url isEqual:source.url])
+		return;
+	NSString *old = source.sid, *new = [NSUUID UUID].UUIDString;    /* other photos: a cache of its own */
+	source.url = url;
+	source.sid = new;
+	for (Mix *m in _mixes) {
+		NSMutableArray *s = [m.sids mutableCopy];
+		NSUInteger i = [s indexOfObject:old];
+		if (i != NSNotFound)
+			s[i] = new;
+		m.sids = s;
+	}
+	if ([_showDefault isEqual:old])
+		self.showDefault = new;
+	if ([_showNow isEqual:old])
+		self.showNow = new;
+}
+
+#pragma mark what to show
+
+- (Source *)source:(NSString *)sid
+{
+	for (Source *s in _sources)
+		if ([s.sid isEqual:sid])
+			return s;
+	return nil;
+}
+
+- (Mix *)mix:(NSString *)mid
+{
+	for (Mix *m in _mixes)
+		if ([m.mid isEqual:mid])
+			return m;
+	return nil;
+}
+
+/* the sources behind a choice that are on; nil when there are none */
+- (NSArray<Source *> *)sourcesOf:(NSString *)choice
+{
+	NSMutableArray *a = [NSMutableArray new];
+	Mix *m = [self mix:choice];
+	for (Source *s in _sources)
+		if (s.enabled && ([choice isEqual:ShowAll] || [choice isEqual:s.sid] || [m.sids containsObject:s.sid]))
+			[a addObject:s];
+	return a.count ? a : nil;
+}
+
+- (NSArray<NSString *> *)choices
+{
+	NSMutableArray *a = [NSMutableArray arrayWithObject:ShowAll];
+	for (Source *s in _sources)
+		if (s.enabled)
+			[a addObject:s.sid];
+	for (Mix *m in _mixes)
+		if ([self sourcesOf:m.mid])
+			[a addObject:m.mid];
+	return a;
+}
+
+- (NSString *)nameOf:(NSString *)choice
+{
+	return [self source:choice].name ?: [self mix:choice].name ?: @"All albums";
+}
+
+- (NSString *)usable:(NSString *)choice { return choice && [self sourcesOf:choice] ? choice : ShowAll; }
+- (NSString *)showing { return [self usable:_showNow ?: _showDefault]; }
+
 #pragma mark cache
 
 static NSString *sizeName(CGSize s) { return [NSString stringWithFormat:@"%dx%d", (int)s.width, (int)s.height]; }
@@ -187,20 +290,20 @@ static NSString *sizeName(CGSize s) { return [NSString stringWithFormat:@"%dx%d"
 
 - (NSArray<NSString *> *)photosForSize:(CGSize)size
 {
-	/* the other orientation's photos are better than none */
-	for (NSString *n in @[sizeName(size), sizeName(CGSizeMake(size.height, size.width))]) {
-		NSMutableArray *a = [NSMutableArray new];
-		for (Source *s in _sources) {
-			if (!s.enabled)
-				continue;
-			NSString *dir = [[self cacheOf:s.sid] stringByAppendingPathComponent:n];
-			for (NSString *f in [self jpegsIn:dir])
-				[a addObject:[dir stringByAppendingPathComponent:f]];
+	NSMutableArray *a = [NSMutableArray new];
+	for (Source *s in [self sourcesOf:self.showing]) {
+		NSString *dir = [[self cacheOf:s.sid] stringByAppendingPathComponent:sizeName(size)];
+		NSString *turned = [[self cacheOf:s.sid] stringByAppendingPathComponent:sizeName(CGSizeMake(size.height, size.width))];
+		NSArray *f = [self jpegsIn:dir], *g = [self jpegsIn:turned];
+		/* just turned: all of the other orientation's, until half of this one's are here */
+		if (f.count * 2 < g.count) {
+			dir = turned;
+			f = g;
 		}
-		if (a.count)
-			return a;
+		for (NSString *n in f)
+			[a addObject:[dir stringByAppendingPathComponent:n]];
 	}
-	return @[];
+	return a;
 }
 
 - (NSString *)statusOf:(Source *)source

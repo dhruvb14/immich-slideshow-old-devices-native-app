@@ -1,3 +1,4 @@
+#include "bars.h"
 #import "UIKitMini.h"
 #import "Store.h"
 #import "Settings.h"
@@ -15,6 +16,26 @@ NSData *UIImagePNGRepresentation(UIImage *image);
 - (void)stop;
 @end
 
+/* One cut for the other orientation, decoded, without its black bars: they would
+   leave a wide photo small in the middle of a wide screen. */
+static UIImage *trimmed(UIImage *raw)
+{
+	int w = (int)raw.size.width, h = (int)raw.size.height, x, y;
+	CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+	CGContextRef c = CGBitmapContextCreate(NULL, w, h, 8, w * 4, rgb, (CGBitmapInfo)kCGImageAlphaNoneSkipLast);
+	CGColorSpaceRelease(rgb);
+	if (!c)
+		return raw;
+	CGContextDrawImage(c, CGRectMake(0, 0, w, h), raw.CGImage);
+	bars(CGBitmapContextGetData(c), w, h, w * 4, &x, &y);
+	CGImageRef all = CGBitmapContextCreateImage(c), part = CGImageCreateWithImageInRect(all, CGRectMake(x, y, w - 2 * x, h - 2 * y));
+	UIImage *r = part ? [UIImage imageWithCGImage:part] : raw;
+	CGImageRelease(part);
+	CGImageRelease(all);
+	CGContextRelease(c);
+	return r;
+}
+
 @implementation FrameController {
 	Store *_store;
 	UIImageView *_front, *_back;
@@ -26,7 +47,7 @@ NSData *UIImagePNGRepresentation(UIImage *image);
 	NSTimer *_tick, *_next;
 	NSDate *_nextSync, *_awakeUntil, *_barUntil, *_settingsUntil;
 	CGSize _size;
-	BOOL _paused, _loading, _asleep, _running;
+	BOOL _paused, _loading, _asleep, _running, _again;
 	dispatch_queue_t _decode;
 }
 
@@ -56,7 +77,7 @@ NSData *UIImagePNGRepresentation(UIImage *image);
 - (UIButton *)button:(NSString *)title action:(SEL)action at:(int)i
 {
 	UIButton *b = [UIButton buttonWithType:0];
-	b.frame = CGRectMake(20 + i * 130, 10, 120, 50);
+	b.frame = CGRectMake(10 + i * 108, 10, 106, 50);
 	[b setTitle:title forState:UIControlStateNormal];
 	[b setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
 	b.titleLabel.font = [UIFont systemFontOfSize:22];
@@ -89,7 +110,8 @@ NSData *UIImagePNGRepresentation(UIImage *image);
 	[self button:@"Previous" action:@selector(previous) at:0];
 	_pauseButton = [self button:@"Pause" action:@selector(togglePause) at:1];
 	[self button:@"Next" action:@selector(next) at:2];
-	[self button:@"Settings" action:@selector(openSettings) at:3];
+	[self button:@"Albums" action:@selector(pickAlbum) at:3];
+	[self button:@"Settings" action:@selector(openSettings) at:4];
 	_info = [[UILabel alloc] initWithFrame:CGRectMake(560, 10, r.size.width - 580, 50)];
 	_info.autoresizingMask = UIFlexWidth;
 	_info.textColor = [UIColor whiteColor];
@@ -206,13 +228,19 @@ NSData *UIImagePNGRepresentation(UIImage *image);
 	UIScreen *s = [UIScreen mainScreen];
 	_asleep = YES;
 	[_next invalidate];
+	[self hideBar];
+	_dark.hidden = NO;
+	/* auto-brightness dims a dark room by itself, and learns from every change
+	   an app makes: leave it alone */
+	Boolean known = false;
+	if (CFPreferencesGetAppBooleanValue(CFSTR("BKEnableALS"), CFSTR("com.apple.backboardd"), &known) && known)
+		return [_store log:@"night: black, brightness left to iOS"];
+	[_store log:@"night: black, brightness down"];
 	/* kept on disk: a crash at night must not leave the day dark */
 	if (s.brightness > 0.02)
 		[[NSUserDefaults standardUserDefaults] setDouble:s.brightness forKey:@"dayBrightness"];
 	[[NSUserDefaults standardUserDefaults] synchronize];
 	s.brightness = 0;
-	[self hideBar];
-	_dark.hidden = NO;
 }
 
 - (void)wake
@@ -265,11 +293,14 @@ NSData *UIImagePNGRepresentation(UIImage *image);
 	if (!path)
 		return [self updateMessage];
 	_loading = YES;
+	BOOL wide = _size.width > _size.height;
 	dispatch_async(_decode, ^{
 		UIImage *ready = nil;
 		@autoreleasepool {
 			UIImage *raw = [UIImage imageWithContentsOfFile:path];
-			if (raw.size.width >= 1 && raw.size.height >= 1) {
+			if (raw.size.width >= 1 && raw.size.height >= 1 && (raw.size.width > raw.size.height) != wide) {
+				ready = trimmed(raw);
+			} else if (raw.size.width >= 1 && raw.size.height >= 1) {
 				/* decode here, not on the main thread in the crossfade */
 				UIGraphicsBeginImageContextWithOptions(raw.size, YES, 1);
 				[raw drawAtPoint:CGPointZero];
@@ -308,6 +339,10 @@ NSData *UIImagePNGRepresentation(UIImage *image);
 	} completion:^(BOOL done) {
 		old.image = nil;        /* one photo in memory between slides */
 		self->_loading = NO;
+		if (self->_again) {
+			self->_again = NO;
+			return [self show:0];
+		}
 		[self schedule];
 	}];
 	[self updateMessage];
@@ -356,7 +391,7 @@ NSData *UIImagePNGRepresentation(UIImage *image);
 	}
 	if (!_bar.hidden)
 		return [self hideBar];
-	_info.text = [NSString stringWithFormat:@"%lu photos on this iPad%@",
+	_info.text = [NSString stringWithFormat:@"%@: %lu photos%@", [_store nameOf:_store.showing],
 		      (unsigned long)[_store photosForSize:_size].count, _store.syncing ? @"\nchecking for new ones\u2026" : @""];
 	_bar.hidden = NO;
 	_barUntil = [NSDate dateWithTimeIntervalSinceNow:10];
@@ -375,6 +410,41 @@ NSData *UIImagePNGRepresentation(UIImage *image);
 		[self show:0];
 }
 
+/* another album or mix: from its photos at once */
+- (void)albumChanged
+{
+	[_queue removeAllObjects];
+	[_shown removeAllObjects];
+	if (![_store photosForSize:_size].count)
+		_front.image = nil;
+	if (_loading)
+		_again = YES;
+	else
+		[self show:0];
+	[self updateMessage];
+}
+
+- (void)pickAlbum
+{
+	if (self.presentedViewController)
+		return;
+	[self hideBar];
+	_settingsUntil = [NSDate dateWithTimeIntervalSinceNow:60];
+	NSString *def = [_store usable:_store.showDefault];
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Show for now"
+		message:@"Until you pick another or the frame restarts. Settings has the default." preferredStyle:UIAlertControllerStyleAlert];
+	for (NSString *c in _store.choices) {
+		NSString *t = [NSString stringWithFormat:@"%@%@%@", [c isEqual:_store.showing] ? @"\u2713 " : @"",
+			       [_store nameOf:c], [c isEqual:def] ? @" (default)" : @""];
+		[a addAction:[UIAlertAction actionWithTitle:t style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+			self->_store.showNow = [c isEqual:def] ? nil : c;
+			[self albumChanged];
+		}]];
+	}
+	[a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+	[self presentViewController:a animated:YES completion:nil];
+}
+
 - (void)openSettings
 {
 	if (self.presentedViewController)
@@ -383,9 +453,8 @@ NSData *UIImagePNGRepresentation(UIImage *image);
 	_settingsUntil = [NSDate dateWithTimeIntervalSinceNow:600];
 	SettingsController *s = [[SettingsController alloc] initWithStore:_store];
 	s.syncNow = ^{ [self sync]; };
-	s.closed = ^{
-		self->_settingsUntil = nil;
-		[self->_queue removeAllObjects];
+	s.closed = ^{           /* or a mix opened on top of it: the time limit stays */
+		[self albumChanged];
 		self->_nextSync = nil;
 	};
 	UINavigationController *n = [[UINavigationController alloc] initWithRootViewController:s];
@@ -394,15 +463,26 @@ NSData *UIImagePNGRepresentation(UIImage *image);
 }
 
 /* For looking at the frame from a computer: `echo screen > snapshot-request`
-   (or `settings`) in DATA; the picture appears as snapshot.png. */
+   (or `settings`, `mix`, `albums`) in DATA; the picture appears as snapshot.png. */
 - (void)snapshotIfAsked
 {
 	NSString *req = DATA @"/snapshot-request";
 	NSString *what = [NSString stringWithContentsOfFile:req encoding:NSUTF8StringEncoding error:NULL];
 	if (!what)
 		return;
-	if ([what hasPrefix:@"settings"] && !self.presentedViewController) {
-		[self openSettings];
+	if ([what hasPrefix:@"landscape"] || [what hasPrefix:@"portrait"]) {     /* turn, until the iPad itself is moved */
+		[[NSFileManager defaultManager] removeItemAtPath:req error:NULL];
+		[[UIDevice currentDevice] setValue:@([what hasPrefix:@"landscape"] ? 3 : 1) forKey:@"orientation"];
+		return;
+	}
+	BOOL albums = [what hasPrefix:@"albums"], mix = [what hasPrefix:@"mix"], sheet = albums || mix || [what hasPrefix:@"settings"];
+	if (sheet && !self.presentedViewController) {
+		if (albums)
+			[self pickAlbum];
+		else
+			[self openSettings];
+		if (mix)
+			[(SettingsController *)((UINavigationController *)self.presentedViewController).viewControllers[0] editMix:nil];
 		return;         /* taken at the next tick, when it is up */
 	}
 	[[NSFileManager defaultManager] removeItemAtPath:req error:NULL];
@@ -411,7 +491,7 @@ NSData *UIImagePNGRepresentation(UIImage *image);
 	[w drawViewHierarchyInRect:w.bounds afterScreenUpdates:NO];
 	[UIImagePNGRepresentation(UIGraphicsGetImageFromCurrentImageContext()) writeToFile:DATA @"/snapshot.png" atomically:YES];
 	UIGraphicsEndImageContext();
-	if ([what hasPrefix:@"settings"])
+	if (sheet)
 		[self dismissViewControllerAnimated:NO completion:nil];
 }
 @end

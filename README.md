@@ -9,8 +9,10 @@ or a restart.
 - Plays from the iPad's own storage, so it keeps going without Wi-Fi or a server
 - Checks for new photos on a schedule and removes the ones you removed
 - Any number of sources, added, changed and switched off on the iPad
+- Pin one album, show them all, or save mixes of several
 - Slide time, crossfade, shuffle, and a black screen at night
-- Portrait and landscape
+- Portrait and landscape: turn the iPad and it fetches photos cut for that side,
+  showing the ones it has, without their borders, until then
 
 Tested on one device: iPad 2 Wi-Fi (iPad2,1, A1395), iOS 9.3.5 (13G36).
 
@@ -124,20 +126,30 @@ servers in. It is used only when the iPad has no settings yet, and git ignores i
 ./install.sh IPAD_IP
 ```
 
-Run `./build.sh` and this again to update; settings and photos stay. To take
-everything off, photos and settings included:
+Run `./build.sh` and this again to update; settings and photos stay.
+
+### Uninstall
 
 ```bash
-./install.sh IPAD_IP remove
+./uninstall.sh IPAD_IP
 ```
+
+This takes off the app, its background job, its settings and the photos saved on
+the iPad. Add `keep` after the address to leave settings and photos for a later
+install. The jailbreak, OpenSSH and your server stay as they are.
 
 ## Using it
 
-- **Tap** for Previous, Pause, Next and Settings. **Swipe** to go back and forth.
+- **Tap** for Previous, Pause, Next, Albums and Settings. **Swipe** to go back and forth.
 - **Settings > Photo sources**: tap one to change or delete it, or add another.
   An address is what you would open in Safari, with options such as `?album_id=...`.
-- **Settings > Dark at night** blacks the screen and turns the backlight to its
-  lowest. A tap wakes it for two minutes.
+- **Settings > Album to show** is the default, also after a restart: *All albums*,
+  one of them, or a mix. *New mix* saves a combination under a name; (i) changes it.
+- **Albums**, after a tap on the photo, shows another one just for now.
+- **Settings > Dark at night** blacks the screen. A tap wakes it for two
+  minutes. With Auto-Brightness off it also turns the backlight to its lowest.
+- **Auto-Brightness** keeps working (Settings app > Display & Brightness): the
+  app never changes the brightness while it is on.
 - **Home** leaves the app; it returns after 5 minutes. For longer, use
   *Stay away for 30 minutes* in Settings first.
 
@@ -152,7 +164,9 @@ everything off, photos and settings included:
 | `pkg/` | Info.plist, icon, the daemon's plist and entitlements |
 
 **Syncing.** The photo list comes from the server's `manifest.php`, or on older
-versions from the page itself; photos from `proxy.php`, cut to this screen.
+versions from the page itself; photos from `proxy.php`, cut to this screen,
+one at a time and only those not on the iPad yet. The slideshow plays from the
+iPad and never waits for this; every source that is on is kept, shown or not.
 A server that fails to read one album answers with a shorter list, not an error,
 so a photo is deleted only after 3 checks in a row without it, or 24 when more
 than half would go.
@@ -177,7 +191,8 @@ On the iPad:
 
 ## Troubleshooting
 
-- **See the screen from the Mac:** `./snapshot.sh IPAD_IP`, or with `settings` after it.
+- **See the screen from the Mac:** `./snapshot.sh IPAD_IP`, or with
+  `settings`, `albums` or `mix` after it.
 - **Install fails right after a restart:** give the iPad a minute, run it again.
 - **"certificate" or "secure connection" errors under a source:** install the
   certificates, from [step 1](#1-jailbreak) or [Let's Encrypt's alone](#optional-lets-encrypt).

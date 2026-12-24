@@ -2,9 +2,101 @@
 
 #define PAUSE_FILE @"/pause-until"
 
-enum { SOURCES, SLIDESHOW, SYNC, NIGHT, LEAVE, SECTIONS };
+enum { SOURCES, SHOW, SLIDESHOW, SYNC, NIGHT, LEAVE, SECTIONS };
 /* control tags; a source's switch is SOURCE_TAG + its row */
 enum { T_SECONDS = 1, T_FADE, T_SHUFFLE, T_SYNC, T_NIGHT, T_FROM, T_TO, SOURCE_TAG = 1000 };
+
+/* Name and sources of one mix */
+@interface MixController : UITableViewController
+- (instancetype)initWithStore:(Store *)store mix:(Mix *)mix;
+@end
+@implementation MixController {
+	Store *_store;
+	Mix *_mix;
+	NSMutableSet *_picked;
+	UITextField *_name;
+	BOOL _new;
+}
+- (instancetype)initWithStore:(Store *)store mix:(Mix *)mix
+{
+	if ((self = [super initWithStyle:UITableViewStyleGrouped])) {
+		_store = store;
+		_new = !mix;
+		_mix = mix ?: [Mix new];
+		_picked = [NSMutableSet setWithArray:mix.sids ?: @[]];
+		_name = [[UITextField alloc] initWithFrame:CGRectMake(20, 0, 480, 44)];
+		_name.placeholder = @"Name, for example Everyone";
+		_name.text = mix.name;
+		_name.clearButtonMode = 1;
+	}
+	return self;
+}
+- (void)viewDidLoad
+{
+	[super viewDidLoad];
+	self.title = _new ? @"New mix" : @"Change mix";
+	((UINavigationItem *)self.navigationItem).rightBarButtonItem =
+		[[UIBarButtonItem alloc] initWithBarButtonSystemItem:3 /* save */ target:self action:@selector(store)];
+}
+- (void)close { [self.navigationController popViewControllerAnimated:YES]; }
+- (void)store
+{
+	NSMutableArray *sids = [NSMutableArray new], *names = [NSMutableArray new];
+	for (Source *s in _store.sources)
+		if ([_picked containsObject:s.sid]) {
+			[sids addObject:s.sid];
+			[names addObject:s.name];
+		}
+	if (!sids.count) {
+		UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Pick at least one album" message:nil preferredStyle:UIAlertControllerStyleAlert];
+		[a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+		return [self presentViewController:a animated:YES completion:nil];
+	}
+	_mix.name = _name.text.length ? _name.text : [names componentsJoinedByString:@" + "];
+	_mix.sids = sids;
+	if (_new) {
+		_mix.mid = [NSUUID UUID].UUIDString;
+		[_store.mixes addObject:_mix];
+	}
+	[_store save];
+	[self close];
+}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return _new ? 2 : 3; }
+- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return s == 1 ? _store.sources.count : 1; }
+- (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s { return s == 0 ? @"Name" : s == 1 ? @"Albums in this mix" : nil; }
+- (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)p
+{
+	UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:0 reuseIdentifier:nil];
+	if (p.section == 0) {
+		c.selectionStyle = UITableViewCellSelectionStyleNone;
+		[c.contentView addSubview:_name];
+	} else if (p.section == 1) {
+		Source *s = _store.sources[p.row];
+		c.textLabel.text = s.name;
+		c.accessoryType = [_picked containsObject:s.sid] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+	} else {
+		c.textLabel.text = @"Delete this mix";
+		c.textLabel.textColor = [UIColor redColor];
+	}
+	return c;
+}
+- (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)p
+{
+	[t deselectRowAtIndexPath:p animated:YES];
+	if (p.section == 1) {
+		NSString *sid = _store.sources[p.row].sid;
+		if ([_picked containsObject:sid])
+			[_picked removeObject:sid];
+		else
+			[_picked addObject:sid];
+		[t reloadData];
+	} else if (p.section == 2) {
+		[_store.mixes removeObject:_mix];
+		[_store save];
+		[self close];
+	}
+}
+@end
 
 @implementation SettingsController {
 	Store *_store;
@@ -31,6 +123,11 @@ enum { T_SECONDS = 1, T_FADE, T_SHUFFLE, T_SYNC, T_NIGHT, T_FROM, T_TO, SOURCE_T
 
 - (void)dealloc { [[NSNotificationCenter defaultCenter] removeObserver:self]; }
 - (void)refresh { [self.tableView reloadData]; }
+- (void)viewWillAppear:(BOOL)a { [super viewWillAppear:a]; [self refresh]; }
+- (void)editMix:(Mix *)mix
+{
+	[self.navigationController pushViewController:[[MixController alloc] initWithStore:_store mix:mix] animated:YES];
+}
 - (void)done { [self dismissViewControllerAnimated:YES completion:nil]; }
 
 - (void)viewDidDisappear:(BOOL)a
@@ -134,6 +231,7 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 {
 	switch (s) {
 	case SOURCES:   return _store.sources.count + 1;
+	case SHOW:      return _store.choices.count + 1;
 	case SLIDESHOW: return 3;
 	case SYNC:      return 2;
 	case NIGHT:     return 3;
@@ -145,6 +243,7 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 {
 	switch (s) {
 	case SOURCES:   return @"Photo sources";
+	case SHOW:      return @"Album to show";
 	case SLIDESHOW: return @"Slideshow";
 	case SYNC:      return @"New photos";
 	case NIGHT:     return @"Dark at night";
@@ -155,7 +254,9 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s
 {
 	if (s == SOURCES)
-		return @"The address of an immich-slideshow server, as you would open it in Safari. Tap a source to change or delete it.";
+		return @"The address of an immich-slideshow server, as you would open it in Safari. Tap a source to change or delete it. One that is off is neither shown nor checked.";
+	if (s == SHOW)
+		return @"The default, also after a restart. To show another one just for now, tap the photo, then Albums. A mix combines several.";
 	if (s == LEAVE)
 		return @"Otherwise the photo frame comes back 5 minutes after you press Home.";
 	return nil;
@@ -172,6 +273,16 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 				   toggle:SOURCE_TAG + r on:s.enabled];
 		}
 		return [self cell:@"Add a source\u2026" detail:nil toggle:0 on:NO];
+	case SHOW: {
+		NSArray *all = _store.choices;
+		if (r >= (NSInteger)all.count)
+			return [self cell:@"New mix\u2026" detail:nil toggle:0 on:NO];
+		BOOL on = [all[r] isEqual:[_store usable:_store.showDefault]];
+		UITableViewCell *c = [self cell:[_store nameOf:all[r]] detail:on ? @"\u2713 default" : nil toggle:0 on:NO];
+		if ([self mixAt:r])
+			c.accessoryType = UITableViewCellAccessoryDetailButton;
+		return c;
+	}
 	case SLIDESHOW:
 		if (r == 0)
 			return [self cell:@"Show each photo for" step:T_SECONDS value:_store.seconds from:3 to:3600 by:1];
@@ -198,10 +309,32 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 	}
 }
 
+- (Mix *)mixAt:(NSInteger)row
+{
+	NSArray *all = _store.choices;
+	for (Mix *m in _store.mixes)
+		if (row < (NSInteger)all.count && [m.mid isEqual:all[row]])
+			return m;
+	return nil;
+}
+
+- (void)tableView:(UITableView *)t accessoryButtonTappedForRowWithIndexPath:(NSIndexPath *)p
+{
+	[self editMix:[self mixAt:p.row]];
+}
+
 - (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)p
 {
 	[t deselectRowAtIndexPath:p animated:YES];
-	if (p.section == SOURCES) {
+	if (p.section == SHOW) {
+		NSArray *all = _store.choices;
+		if (p.row >= (NSInteger)all.count)
+			return [self editMix:nil];
+		_store.showDefault = all[p.row];
+		_store.showNow = nil;
+		[_store save];
+		[self refresh];
+	} else if (p.section == SOURCES) {
 		[self edit:p.row < (NSInteger)_store.sources.count ? _store.sources[p.row] : nil];
 	} else if (p.section == SYNC && p.row == 1) {
 		if (self.syncNow)
@@ -243,16 +376,14 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 		if (!s)
 			[self->_store addSourceNamed:n url:u];
 		else {
-			if (![u isEqual:s.url])
-				s.sid = [NSUUID UUID].UUIDString;       /* other photos: a cache of its own */
-			s.url = u;
+			[self->_store moveSource:s to:u];
 			s.name = n.length ? n : [NSURL URLWithString:u].host;
 		}
 		[self saved];
 	}]];
 	if (s)
 		[a addAction:[UIAlertAction actionWithTitle:@"Delete" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
-			[self->_store.sources removeObject:s];
+			[self->_store removeSource:s];
 			[self saved];
 		}]];
 	[a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];

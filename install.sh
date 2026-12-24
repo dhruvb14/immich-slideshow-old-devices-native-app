@@ -1,22 +1,19 @@
 #!/bin/bash
 # ./install.sh IPAD_IP            install or update the app and the keeper
-# ./install.sh IPAD_IP remove     take both off again (photos and settings too)
+# ./uninstall.sh takes both off again.
 # Settings already on the iPad are kept; sources.local.json is used only when
 # there are none yet.
 set -euo pipefail
 trap 'echo "FAILED at line $LINENO: nothing more was done. Just restarted? Give the iPad a minute and run this again." >&2' ERR
 cd "$(dirname "$0")"
-IP=${1:?usage: install.sh IPAD_IP [remove]}
+IP=${1:?usage: install.sh IPAD_IP}
 ipad() { ssh -o BatchMode=yes -o ConnectTimeout=10 -o LogLevel=ERROR -o HostKeyAlgorithms=+ssh-rsa \
 	-o PubkeyAcceptedAlgorithms=+ssh-rsa -i "${KEY:-$HOME/.ssh/id_rsa}" "root@$IP" "$@"; }
+[ $# = 1 ] || { echo "usage: install.sh IPAD_IP    (to remove: uninstall.sh)" >&2; exit 2; }
 PL=/Library/LaunchDaemons/org.immichframe.keeper.plist
 D=/var/mobile/Library/ImmichFrame
 STOP="[ -f $PL ] && launchctl unload $PL 2>/dev/null; killall ImmichFrame 2>/dev/null"
 
-if [ "${2:-}" = remove ]; then
-	ipad "$STOP; rm -rf /Applications/ImmichFrame.app $PL /usr/libexec/immichframe-keeper $D; su mobile -c uicache; true"
-	echo "removed"; exit
-fi
 [ -x build/ImmichFrame.app/ImmichFrame ] || ./build.sh
 S=/var/root/immichframe-new
 ipad "rm -rf $S; mkdir -p $S"
