@@ -24,7 +24,7 @@ clang -fobjc-arc -w test/shotdiff.m -framework Foundation -framework CoreGraphic
 RT=$(xcrun simctl list runtimes | sed -n 's/.*\(com.apple.CoreSimulator.SimRuntime.iOS-18-[0-9]*\).*/\1/p' | tail -1)
 [ -n "$RT" ] || { echo "no iOS 18 simulator installed" >&2; exit 2; }
 SIM=$(xcrun simctl create immichframe-test com.apple.CoreSimulator.SimDeviceType.iPad-9th-generation "$RT")
-python3 test/server.py 900 > build/sim/port 2>/dev/null & SRV=$!
+python3 test/server.py 1800 > build/sim/port 2>/dev/null & SRV=$!
 trap 'kill $SRV 2>/dev/null; xcrun simctl shutdown $SIM; xcrun simctl delete $SIM' EXIT
 xcrun simctl bootstatus "$SIM" -b >/dev/null
 P=$(cat build/sim/port); curl -sf "http://127.0.0.1:$P/set?pictures=1" >/dev/null

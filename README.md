@@ -30,10 +30,15 @@ or a restart.
 **Works with:** the iPad 2 on iOS 9. Tested only on 9.3.5 (Wi-Fi model, iPad2,1,
 A1395); every other iOS 9 version, 9.0 to 9.3.6, should work the same.
 
-**Contents:** [Requirements](#requirements) · [1. Jailbreak](#1-jailbreak) · [2. Make it permanent](#2-make-the-jailbreak-permanent) ·
-[3. OpenSSH](#3-openssh) · [4. Build](#4-build) · [5. Install](#5-install) ·
-[Using it](#using-it) · [How it works](#how-it-works) · [Troubleshooting](#troubleshooting) ·
-[Credits](#credits)
+## Contents
+
+| | | |
+|---|---|---|
+| | [Requirements](#requirements) | what you need first |
+| **Part 1** | [Jailbreak the iPad](#part-1-jailbreak-the-ipad) | once per iPad; skip it if yours already is |
+| **Part 2** | [Build and install the app](#part-2-build-and-install-the-app) | on the Mac |
+| **Part 3** | [Using the app](#part-3-using-the-app) | a walkthrough with pictures |
+| | [Troubleshooting](#troubleshooting) · [How it works](#how-it-works) · [Credits](#credits) | |
 
 ## Requirements
 
@@ -47,7 +52,16 @@ A1395); every other iOS 9 version, 9.0 to 9.3.6, should work the same.
    can be away from it.
 3. A Mac with Apple's Command Line Tools, to build and install.
 
-## 1. Jailbreak
+## Part 1: Jailbreak the iPad
+
+Done on the iPad itself, once. At the end it has Cydia, a jailbreak that survives a
+restart, and OpenSSH, which part 2 needs. **All three already there? Go to
+[part 2](#part-2-build-and-install-the-app).**
+
+<details>
+<summary><b>Show the jailbreak steps</b></summary>
+
+### Step 1: Jailbreak
 
 You do this at your own risk. Copy off anything you care about first, have the
 Apple ID password at hand, and keep the iPad on power throughout.
@@ -61,10 +75,10 @@ is worse here, as it lacks the ciphers (AES-GCM) many HTTPS servers now insist o
 3. **Tap "Install certs" at the very top of that page first**, and install the
    profile it opens (Install, passcode if asked, Install again). iOS 9's own
    certificates are too old for many of today's HTTPS sites, Cydia's repositories
-   among them. [What is in it](#certificates).
+   among them. What is in it: see *About the certificates* below.
 4. Go back to the page in Safari and tap **Run**.
-5. **Unless it crashes first, wait about 5 minutes, then press Home.** The page does not tell you when it is
-   done. If **Cydia** is on the home screen, it worked. If not, try again.
+5. **Unless it crashes first, wait about 5 minutes, then press Home.** The page
+   does not tell you when it is done. If **Cydia** is on the home screen, it worked. If not, try again.
 
 **Expect it to fail a few times.** 5 to 10 tries are normal. On our iPads a
 failed one changed nothing, and we could simply try again:
@@ -83,10 +97,10 @@ failed one changed nothing, and we could simply try again:
 If it never works, [EverPwnage](https://ios.cfw.guide/installing-everpwnage) is
 an app that does the same and can install the next two steps too.
 
-## 2. Make the jailbreak permanent
+### Step 2: Make the jailbreak permanent
 
 **Only for iOS 9.3.5 and 9.3.6.** On 9.3.4 and older, Carbon's jailbreak already
-survives a restart: go on to [step 3](#3-openssh). Settings > General > About shows
+survives a restart: go on to step 3. Settings > General > About shows
 the version.
 
 On 9.3.5 and 9.3.6 Carbon's jailbreak is gone after a restart until you add the
@@ -101,32 +115,18 @@ On 9.3.5 and 9.3.6 Carbon's jailbreak is gone after a restart until you add the
 3. Restart when asked. Then turn the iPad off and on once more: if Cydia still
    opens, the jailbreak is permanent.
 
-## 3. OpenSSH
+### Step 3: Install OpenSSH
 
-1. In Cydia, install **OpenSSH**.
+1. In Cydia, search for **OpenSSH** and install it.
 2. Find the iPad's address in Settings > Wi-Fi > (i), and reserve it in your router.
-3. On the Mac, put your key on the iPad. It asks for the root password, `alpine`
-   unless you changed it:
 
-   ```bash
-   ./setup-ssh.sh IPAD_IP
-   ```
-
-4. **Change both default passwords.** Everyone knows `alpine`.
-
-   ```bash
-   ssh -oHostKeyAlgorithms=+ssh-rsa -oPubkeyAcceptedAlgorithms=+ssh-rsa root@IPAD_IP
-   ```
-
-   Then on the iPad: `passwd`, and `passwd mobile`.
-
-The two `ssh-rsa` options are needed because the iPad's OpenSSH 6.7 is older than
-what a current Mac accepts by default. A different key: `KEY=~/.ssh/other ./install.sh ...`
+The iPad's passwords are still the ones everyone knows. Part 2 begins with
+changing them, so do not stop here.
 
 ### Optional: Let's Encrypt
 
 Only if your photo server uses a Let's Encrypt certificate **and** you skipped
-"Install certs" in step 1; that profile already includes Let's Encrypt's root.
+"Install certs" in step 1 above; that profile already includes Let's Encrypt's root.
 
 1. In Safari on the iPad open <https://letsencrypt.org/certs/isrgrootx1.der>
    (ISRG Root X1). If the page does not load, mail yourself the file or serve it
@@ -135,7 +135,7 @@ Only if your photo server uses a Let's Encrypt certificate **and** you skipped
 
 The server must also offer TLS 1.2. With plain `http://` none of this is needed.
 
-### Certificates
+### About the certificates
 
 "Install certs" is a profile called *Hanabi's Updated Root CA's*. When checked in
 December 2026 it held 38 certificates and no other settings: roots of DigiCert,
@@ -146,25 +146,44 @@ official one, SHA-256 `96:BC:EC:06:26:49:76:F3:...:DF:08:C6`.
 It comes from a third party over plain HTTP, and the iPad will trust every site
 these certificates vouch for. To remove it: Settings > General > Profiles.
 
-## 4. Build
+</details>
 
-On a Mac with Apple's Command Line Tools (`xcode-select --install`). No Xcode, no
-iOS SDK, no Theos:
+## Part 2: Build and install the app
+
+Done on the Mac. `IPAD_IP` stands for the iPad's address.
+
+### Step 1: Get the code and build it
+
+You need Apple's Command Line Tools (`xcode-select --install`). No Xcode, no iOS
+SDK, no Theos.
 
 ```bash
+git clone https://github.com/dhruvb14/immich-slideshow-old-devices-native-app.git
+cd immich-slideshow-old-devices-native-app
 ./build.sh
 ```
 
-GitHub runs the build and the tests on every push ([docs/testing.md](docs/testing.md)).
-Test the syncing and settings code on the Mac, against a fake server:
+### Step 2: Let the Mac into the iPad
 
-```bash
-test/run.sh
-```
+1. Put your key on the iPad. It asks for the root password, `alpine` unless you
+   changed it:
 
-## 5. Install
+   ```bash
+   ./setup-ssh.sh IPAD_IP
+   ```
 
-### Optional: set up your albums beforehand
+2. **Change both default passwords.** Everyone knows `alpine`.
+
+   ```bash
+   ssh -oHostKeyAlgorithms=+ssh-rsa -oPubkeyAcceptedAlgorithms=+ssh-rsa root@IPAD_IP
+   ```
+
+   Then on the iPad: `passwd`, and `passwd mobile`.
+
+The two `ssh-rsa` options are needed because the iPad's OpenSSH 6.7 is older than
+what a current Mac accepts by default. A different key: `KEY=~/.ssh/other ./install.sh ...`
+
+### Step 3: Set up your albums (optional)
 
 You can add your servers on the iPad after installing. To have them there from
 the start, put them in a file of your own:
@@ -200,17 +219,19 @@ addresses do not end up in the repository. The app itself comes with none.
 some keeps its own: change those in the app, or [uninstall](#uninstall) first to
 start over.
 
-### Install
+### Step 4: Install
 
 ```bash
 ./install.sh IPAD_IP
 ```
 
-Run `./build.sh` and this again to update; settings and photos stay.
+The app opens by itself. To update later, run `git pull`, `./build.sh` and this
+again; settings and photos stay.
 
 No Apple developer account is needed, and nothing expires after 7 days: `ldid` on
 the iPad signs the app locally, which only a jailbroken iPad accepts. So the app
-needs the jailbreak to stay active, which is what [step 2](#2-make-the-jailbreak-permanent) is for.
+needs the jailbreak to stay active, which is what step 2 of
+[part 1](#part-1-jailbreak-the-ipad) is for.
 
 ### Uninstall
 
@@ -222,12 +243,77 @@ This takes off the app, its background job, its settings and the photos saved on
 the iPad. Add `keep` after the address to leave settings and photos for a later
 install. The jailbreak, OpenSSH and your server stay as they are.
 
-## Using it
+## Part 3: Using the app
 
-**Tap** the photo for Previous, Pause, Next, Albums and Settings; **swipe** to go
-back and forth. Everything the app does is described in [docs/features.md](docs/features.md).
+The pictures come from the automatic [screenshot test](docs/testing.md#screenshots):
+a newer iOS with made-up photos, so yours looks slightly different.
+
+### The slideshow
+
+<img src="test/screenshots/ios/bar.png" width="300" alt="A photo with the bar at the bottom: Previous, Pause, Next, Albums, Settings">
+
+**Tap** the photo for the bar with Previous, Pause, Next, Albums and Settings.
+**Swipe** to go back and forth.
+
+### Add your servers
+
+<img src="test/screenshots/ios/settings.png" width="300" alt="Settings with the photo sources and the album to show">
+
+**Settings > Add a source...** takes a name and the address of your
+immich-slideshow-old-devices server, as you open it in a browser. Its photos
+download at once, and the list shows how far it is. Tap a source to change or
+delete it. Sources set up in part 2 are already here.
+
+### Choose what to show
+
+<img src="test/screenshots/ios/mix.png" width="300" alt="Making a mix: a name and the albums in it">
+<img src="test/screenshots/ios/albums.png" width="300" alt="The Albums menu, to show another album for now">
+
+- **The default** is under Settings > Album to show: all albums, one, or a mix.
+- **A mix** combines several: **New mix...**, a name, tap the albums, Save.
+- **Just for now:** tap the photo, then **Albums**. The default is back after a
+  restart.
+
+### Storage, timing and new photos
+
+<img src="test/screenshots/ios/storage.png" width="300" alt="Settings for storage, the slideshow and new photos">
+
+Further down in Settings: how much space photos may take, seconds per photo,
+crossfade, shuffle, how often to look for new photos, and when the screen goes
+black at night. Albums that do not fit are streamed ahead by themselves.
+
+### When the server is away
+
+<img src="test/screenshots/ios/offline.png" width="300" alt="A photo with a thin red line at the top: Server offline">
+
+After 15 minutes without a server a red line says so. The saved photos keep
+playing. For a frame that is meant to be offline, switch off **Show "Server
+offline"** in Settings.
+
+### Leaving the app
+
+It opens again by itself 5 minutes after you press Home. For longer, tap **Stay
+away for 30 minutes** in Settings first.
+
+**Every feature in detail:** [docs/features.md](docs/features.md)
+
+## Troubleshooting
+
+- **See the screen from the Mac:** `./snapshot.sh IPAD_IP`, or with
+  `settings`, `storage`, `albums` or `mix` after it.
+- **Install fails right after a restart:** give the iPad a minute, run it again.
+- **"certificate" or "secure connection" errors under a source:** install the
+  certificates, from [part 1](#part-1-jailbreak-the-ipad), step 1, or Let's Encrypt's alone (same part).
+- **Cydia shows certificate errors for its sources:** the certificates from [part 1](#part-1-jailbreak-the-ipad), step 1, are missing.
+- **"no photo list there":** the address opens something else, such as a login page.
+- **The iPad restarts for ever:** restore it with
+  [Legacy iOS Kit](https://github.com/LukeZGD/Legacy-iOS-Kit/wiki/Restore-32-bit-Device).
+  This erases it; start again at part 1.
 
 ## How it works
+
+<details>
+<summary><b>Show the technical details</b></summary>
 
 | | |
 |---|---|
@@ -264,18 +350,10 @@ On the iPad:
     /var/log/immichframe-keeper.log           restarts and why
     /var/mobile/Library/ImmichFrame/          config.json, state.json, app.log, cache/
 
-## Troubleshooting
+**Testing.** GitHub runs the tests, the build and a screenshot comparison on every
+push, against a fake server with made-up photos: [docs/testing.md](docs/testing.md).
 
-- **See the screen from the Mac:** `./snapshot.sh IPAD_IP`, or with
-  `settings`, `storage`, `albums` or `mix` after it.
-- **Install fails right after a restart:** give the iPad a minute, run it again.
-- **"certificate" or "secure connection" errors under a source:** install the
-  certificates, from [step 1](#1-jailbreak) or [Let's Encrypt's alone](#optional-lets-encrypt).
-- **Cydia shows certificate errors for its sources:** the profile from [step 1](#1-jailbreak) is missing.
-- **"no photo list there":** the address opens something else, such as a login page.
-- **The iPad restarts for ever:** restore it with
-  [Legacy iOS Kit](https://github.com/LukeZGD/Legacy-iOS-Kit/wiki/Restore-32-bit-Device).
-  This erases it; start again at step 1.
+</details>
 
 ## Credits
 
@@ -294,3 +372,7 @@ Also used, with thanks:
 
 This is a separate project, not affiliated with immich-slideshow-old-devices or
 Immich.
+
+## License
+
+[MIT](LICENSE)

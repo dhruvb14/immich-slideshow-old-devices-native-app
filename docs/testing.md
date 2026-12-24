@@ -11,6 +11,21 @@ GitHub Actions runs the first three on every push and pull request
 (`.github/workflows/ios.yml`) and keeps the built app and the pictures as
 downloads.
 
+## The fake server
+
+Neither test needs Immich, a real server or real photos. `test/server.py`, plain
+Python, plays the immich-slideshow-old-devices server on the same machine: the
+photo list, the photos and the errors. The simulator shares the Mac's network, so
+the app in it reaches the server at `127.0.0.1`, on GitHub's machines too.
+
+- The photos are gradients drawn on request, in the size the app asks for, some
+  with the black borders the real server adds. They are always the same, so
+  pictures of the screen can be compared.
+- The tests steer it with `/set?...`: `down=1` makes it fail, for *Server
+  offline*; others cut a photo short or change the number of photos.
+- It imitates that server as of December 2026. If the real one changes its
+  addresses or answers, the tests do not notice.
+
 ## Screenshots
 
 `test/screens.sh` runs the app in an iOS 18 simulator with made-up photos, takes
