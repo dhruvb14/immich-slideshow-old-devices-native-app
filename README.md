@@ -60,14 +60,16 @@ is worse here, as it lacks the ciphers (AES-GCM) many HTTPS servers now insist o
    certificates are too old for many of today's HTTPS sites, Cydia's repositories
    among them. [What is in it](#certificates).
 4. Go back to the page in Safari and tap **Run**.
-5. **Wait about 5 minutes, then press Home.** The page does not tell you when it is
+5. **Unless it crashes first, wait about 5 minutes, then press Home.** The page does not tell you when it is
    done. If **Cydia** is on the home screen, it worked. If not, try again.
 
 **Expect it to fail a few times.** 5 to 10 tries are normal. On our iPads a
 failed one changed nothing, and we could simply try again:
 
-- The page reloads, or the iPad restarts, without Cydia: open the page and tap
-  **Run** again.
+- The iPad crashes and restarts by itself: look for Cydia. If it is not there, open
+  the page and tap **Run** again.
+- Safari reloads the page with a crash notice in a bar at the top: tap **Run** again.
+  If that notice **keeps coming back**, restart the iPad before the next try.
 - After about 5 minutes there is no Cydia: go back to the page and tap **Run**
   again. It may still say "Waiting for exploiting to finish"; that tells you nothing.
 - The iPad does not react, not even to Home: hold **Home + Power** until the Apple
