@@ -1,5 +1,9 @@
 # What the app does
 
+The app needs a running
+[immich-slideshow-old-devices](https://github.com/damarte/immich-slideshow-old-devices)
+server; it does not talk to Immich directly.
+
 The behaviour below is meant to be the same on every system the app runs on.
 What depends on the system is marked **iOS** (today the only one).
 

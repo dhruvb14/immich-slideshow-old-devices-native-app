@@ -6,6 +6,13 @@ photos of one or more
 servers, keeps them on the iPad, and comes back by itself after a crash, a hang
 or a restart.
 
+> [!IMPORTANT]
+> **This app needs a running
+> [immich-slideshow-old-devices](https://github.com/damarte/immich-slideshow-old-devices)
+> server**, by [David Martínez (@damarte)](https://github.com/damarte). It does not
+> talk to Immich directly and shows nothing without that server. See
+> [Requirements](#requirements).
+
 - Plays from the iPad's own storage, so it keeps going without Wi-Fi or a server
 - Checks for new photos on a schedule and removes the ones you removed
 - Any number of sources, added, changed and switched off on the iPad
@@ -18,9 +25,22 @@ or a restart.
 
 Tested on one device: iPad 2 Wi-Fi (iPad2,1, A1395), iOS 9.3.5 (13G36).
 
-**Contents:** [1. Jailbreak](#1-jailbreak) · [2. Make it permanent](#2-make-the-jailbreak-permanent) ·
+**Contents:** [Requirements](#requirements) · [1. Jailbreak](#1-jailbreak) · [2. Make it permanent](#2-make-the-jailbreak-permanent) ·
 [3. OpenSSH](#3-openssh) · [4. Build](#4-build) · [5. Install](#5-install) ·
-[Using it](#using-it) · [How it works](#how-it-works) · [Troubleshooting](#troubleshooting)
+[Using it](#using-it) · [How it works](#how-it-works) · [Troubleshooting](#troubleshooting) ·
+[Credits](#credits)
+
+## Requirements
+
+1. **[immich-slideshow-old-devices](https://github.com/damarte/immich-slideshow-old-devices),
+   set up and running**, with its own access to your
+   [Immich](https://github.com/immich-app/immich) server. Follow
+   [its installation guide](https://github.com/damarte/immich-slideshow-old-devices#installation)
+   first, and check that the slideshow opens in a browser. That address is what
+   you give this app.
+2. An iPad 2 on iOS 9.3.5 that can reach that server. Once photos are saved it
+   can be away from it.
+3. A Mac with Apple's Command Line Tools, to build and install.
 
 ## 1. Jailbreak
 
@@ -234,3 +254,21 @@ On the iPad:
 - **The iPad restarts for ever:** restore it with
   [Legacy iOS Kit](https://github.com/LukeZGD/Legacy-iOS-Kit/wiki/Restore-32-bit-Device).
   This erases it; start again at step 1.
+
+## Credits
+
+**[immich-slideshow-old-devices](https://github.com/damarte/immich-slideshow-old-devices)**
+by [David Martínez (@damarte)](https://github.com/damarte) and its contributors
+is the server behind this app and the reason it exists. It reads the albums from
+Immich, picks the photos and prepares them for old screens; this app only fetches,
+keeps and shows them. If you like the frame, give that project a star.
+
+Also used, with thanks:
+
+- [Project Cascadia](https://github.com/rzxvx/Project-Cascadia), for how to build
+  an app for such an old iPad without an iOS SDK
+- [Carbon](https://ios.cfw.guide/using-carbon) by @mineekdev and @staturnzdev, and
+  [iocaste](https://github.com/staturnzz/iocaste) by staturnz, for the jailbreak
+
+This is a separate project, not affiliated with immich-slideshow-old-devices or
+Immich.
