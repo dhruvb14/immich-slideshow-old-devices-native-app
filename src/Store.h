@@ -26,10 +26,14 @@ extern NSString *const StoreChanged;   /* posted on the main thread */
 @property double seconds, fade;
 @property int syncMinutes, nightStart, nightEnd;    /* minutes after midnight */
 @property BOOL shuffle, night;
+@property double limitMB;               /* for saved photos; 0: all but the last 2 GB */
+@property BOOL offlineBanner;
+@property double offlineMinutes;        /* without a server before offlineText says so */
 - (void)save;
 - (BOOL)isNightAt:(NSDate *)date;
 - (Source *)addSourceNamed:(NSString *)name url:(NSString *)url;
 - (void)removeSource:(Source *)source;
+- (void)purge:(Source *)source;     /* switch it off and delete its saved photos */
 - (void)moveSource:(Source *)source to:(NSString *)url;     /* keeps its place in mixes */
 
 /* What to show: ShowAll, a source's sid or a mix's mid.  showNow is for the
@@ -44,7 +48,19 @@ extern NSString *const ShowAll;
 
 /* cached photos of what is showing, for a screen size, as file paths */
 - (NSArray<NSString *> *)photosForSize:(CGSize)size;
+- (NSUInteger)countForSize:(CGSize)size;
+- (void)shown:(NSString *)path;         /* one of them was on screen */
+- (void)drop:(NSString *)path;          /* one of them is damaged: fetch it again */
 - (NSString *)statusOf:(Source *)source;
+
+/* When the albums that are on do not fit in the limit, the store streams ahead:
+   each keeps an equal share, and photos that were shown make room for the next. */
+@property(readonly) BOOL streaming;
+@property(readonly) BOOL wantsMore;     /* enough were shown to be worth a sync */
+- (NSString *)storageText;
+- (NSString *)streamingText;            /* nil when everything fits */
+- (NSString *)offlineText;              /* nil when there is nothing to say */
+- (void)probe:(void (^)(void))lost;     /* a quick look; lost runs when a server stopped answering */
 
 /* one sync at a time; done runs on the main thread, ok = every source worked */
 @property(readonly) BOOL syncing;

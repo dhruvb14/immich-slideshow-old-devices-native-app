@@ -2,9 +2,9 @@
 
 #define PAUSE_FILE @"/pause-until"
 
-enum { SOURCES, SHOW, SLIDESHOW, SYNC, NIGHT, LEAVE, SECTIONS };
+enum { SOURCES, SHOW, STORAGE, SLIDESHOW, SYNC, NIGHT, LEAVE, SECTIONS };
 /* control tags; a source's switch is SOURCE_TAG + its row */
-enum { T_SECONDS = 1, T_FADE, T_SHUFFLE, T_SYNC, T_NIGHT, T_FROM, T_TO, SOURCE_TAG = 1000 };
+enum { T_SECONDS = 1, T_FADE, T_SHUFFLE, T_SYNC, T_NIGHT, T_FROM, T_TO, T_LIMIT, T_OFFLINE, SOURCE_TAG = 1000 };
 
 /* Name and sources of one mix */
 @interface MixController : UITableViewController
@@ -124,6 +124,10 @@ enum { T_SECONDS = 1, T_FADE, T_SHUFFLE, T_SYNC, T_NIGHT, T_FROM, T_TO, SOURCE_T
 - (void)dealloc { [[NSNotificationCenter defaultCenter] removeObserver:self]; }
 - (void)refresh { [self.tableView reloadData]; }
 - (void)viewWillAppear:(BOOL)a { [super viewWillAppear:a]; [self refresh]; }
+- (void)showStorage
+{
+	[self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:STORAGE] atScrollPosition:1 animated:NO];
+}
 - (void)editMix:(Mix *)mix
 {
 	[self.navigationController pushViewController:[[MixController alloc] initWithStore:_store mix:mix] animated:YES];
@@ -147,6 +151,7 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 	case T_SECONDS: return [NSString stringWithFormat:@"%.0f seconds", _store.seconds];
 	case T_FADE:    return [NSString stringWithFormat:@"%.1f seconds", _store.fade];
 	case T_SYNC:    return [NSString stringWithFormat:@"every %d minutes", _store.syncMinutes];
+	case T_LIMIT:   return _store.limitMB ? [NSString stringWithFormat:@"%.0f GB", ceil(_store.limitMB / 1024)] : @"automatic";
 	case T_FROM:    return hhmm(_store.nightStart);
 	case T_TO:      return hhmm(_store.nightEnd);
 	}
@@ -159,6 +164,12 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 	case T_SECONDS: _store.seconds = s.value; break;
 	case T_FADE:    _store.fade = s.value; break;
 	case T_SYNC:    _store.syncMinutes = s.value; break;
+	case T_LIMIT:
+		_store.limitMB = s.value * 1024;
+		/* once it stays put: 1 GB on the way to 10 must not delete anything */
+		[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(limitSet) object:nil];
+		[self performSelector:@selector(limitSet) withObject:nil afterDelay:3];
+		break;
 	case T_FROM:    _store.nightStart = s.value; break;
 	case T_TO:      _store.nightEnd = s.value; break;
 	}
@@ -166,11 +177,19 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 	[_store save];
 }
 
+- (void)limitSet
+{
+	if (self.syncNow)
+		self.syncNow();
+}
+
 - (void)switched:(UISwitch *)s
 {
 	NSInteger row = s.tag - SOURCE_TAG;
 	if (s.tag == T_SHUFFLE)
 		_store.shuffle = s.on;
+	else if (s.tag == T_OFFLINE)
+		_store.offlineBanner = s.on;
 	else if (s.tag == T_NIGHT)
 		_store.night = s.on;
 	else if (row >= 0 && row < (NSInteger)_store.sources.count) {
@@ -234,8 +253,9 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 	switch (s) {
 	case SOURCES:   return _store.sources.count + 1;
 	case SHOW:      return _store.choices.count + 1;
+	case STORAGE:   return 2;
 	case SLIDESHOW: return 3;
-	case SYNC:      return 2;
+	case SYNC:      return 3;
 	case NIGHT:     return 3;
 	default:        return 1;
 	}
@@ -246,6 +266,7 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 	switch (s) {
 	case SOURCES:   return @"Photo sources";
 	case SHOW:      return @"Album to show";
+	case STORAGE:   return @"Storage";
 	case SLIDESHOW: return @"Slideshow";
 	case SYNC:      return @"New photos";
 	case NIGHT:     return @"Dark at night";
@@ -259,6 +280,10 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 		return @"The address of an immich-slideshow server, as you would open it in Safari. Tap a source to change or delete it. One that is off is neither shown nor checked.";
 	if (s == SHOW)
 		return @"The default, also after a restart. To show another one just for now, tap the photo, then Albums. A mix combines several.";
+	if (s == STORAGE)
+		return _store.streamingText ?: @"Automatic uses the free space but leaves 2 GB. Albums that do not fit are streamed ahead: a part of each is kept here and replaced as it is shown.";
+	if (s == SYNC)
+		return @"After 15 minutes without a server, a red line at the top says so. Turn it off to use the frame where the server is never available; photos on this iPad keep playing.";
 	if (s == LEAVE)
 		return @"Otherwise the photo frame comes back 5 minutes after you press Home.";
 	return nil;
@@ -285,6 +310,10 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 			c.accessoryType = UITableViewCellAccessoryDetailButton;
 		return c;
 	}
+	case STORAGE:
+		if (r == 0)
+			return [self cell:@"Limit for saved photos" step:T_LIMIT value:ceil(_store.limitMB / 1024) from:0 to:1000 by:1];
+		return [self cell:_store.streaming ? @"Streaming ahead" : @"Whole albums saved" detail:_store.storageText toggle:0 on:NO];
 	case SLIDESHOW:
 		if (r == 0)
 			return [self cell:@"Show each photo for" step:T_SECONDS value:_store.seconds from:3 to:3600 by:1];
@@ -294,6 +323,8 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 	case SYNC:
 		if (r == 0)
 			return [self cell:@"Check for new photos" step:T_SYNC value:_store.syncMinutes from:5 to:1440 by:5];
+		if (r == 2)
+			return [self cell:@"Show \u201cServer offline\u201d" detail:nil toggle:T_OFFLINE on:_store.offlineBanner];
 		return [self cell:_store.syncing ? @"Checking\u2026" : @"Check now" detail:nil toggle:0 on:NO];
 	case NIGHT:
 		if (r == 0)
@@ -383,6 +414,11 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 		}
 		[self saved];
 	}]];
+	if (s)
+		[a addAction:[UIAlertAction actionWithTitle:@"Switch off and remove its photos" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
+			[self->_store purge:s];
+			[self saved];
+		}]];
 	if (s)
 		[a addAction:[UIAlertAction actionWithTitle:@"Delete" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
 			[self->_store removeSource:s];

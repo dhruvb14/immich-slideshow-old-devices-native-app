@@ -10,6 +10,8 @@ or a restart.
 - Checks for new photos on a schedule and removes the ones you removed
 - Any number of sources, added, changed and switched off on the iPad
 - Pin one album, show them all, or save mixes of several
+- Storage limit: albums that do not fit are streamed ahead, thousands of photos deep
+- Says so when a server has been away for 15 minutes, unless you turn that off
 - Slide time, crossfade, shuffle, and a black screen at night
 - Portrait and landscape: photos for both are downloaded up front, so turning the
   iPad needs no server
@@ -111,6 +113,7 @@ iOS SDK, no Theos:
 ./build.sh
 ```
 
+GitHub runs the build and the tests on every push ([docs/testing.md](docs/testing.md)).
 Test the syncing and settings code on the Mac, against a fake server:
 
 ```bash
@@ -140,19 +143,8 @@ install. The jailbreak, OpenSSH and your server stay as they are.
 
 ## Using it
 
-- **Tap** for Previous, Pause, Next, Albums and Settings. **Swipe** to go back and forth.
-- **Settings > Photo sources**: tap one to change or delete it, or add another.
-  An address is what you would open in Safari, with options such as `?album_id=...`.
-  All its photos start downloading at once; the list shows how far it is.
-- **Settings > Album to show** is the default, also after a restart: *All albums*,
-  one of them, or a mix. *New mix* saves a combination under a name; (i) changes it.
-- **Albums**, after a tap on the photo, shows another one just for now.
-- **Settings > Dark at night** blacks the screen. A tap wakes it for two
-  minutes. With Auto-Brightness off it also turns the backlight to its lowest.
-- **Auto-Brightness** keeps working (Settings app > Display & Brightness): the
-  app never changes the brightness while it is on.
-- **Home** leaves the app; it returns after 5 minutes. For longer, use
-  *Stay away for 30 minutes* in Settings first.
+**Tap** the photo for Previous, Pause, Next, Albums and Settings; **swipe** to go
+back and forth. Everything the app does is described in [docs/features.md](docs/features.md).
 
 ## How it works
 
@@ -194,7 +186,7 @@ On the iPad:
 ## Troubleshooting
 
 - **See the screen from the Mac:** `./snapshot.sh IPAD_IP`, or with
-  `settings`, `albums` or `mix` after it.
+  `settings`, `storage`, `albums` or `mix` after it.
 - **Install fails right after a restart:** give the iPad a minute, run it again.
 - **"certificate" or "secure connection" errors under a source:** install the
   certificates, from [step 1](#1-jailbreak) or [Let's Encrypt's alone](#optional-lets-encrypt).

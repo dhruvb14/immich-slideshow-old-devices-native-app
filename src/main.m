@@ -40,12 +40,12 @@ static UIImage *trimmed(UIImage *raw)
 	Store *_store;
 	UIImageView *_front, *_back;
 	UIView *_dark, *_bar;
-	UILabel *_message, *_info;
+	UILabel *_message, *_info, *_offline;
 	UIButton *_pauseButton;
 	NSMutableArray<NSString *> *_queue;     /* still to show in this round */
 	NSMutableArray<NSString *> *_shown;     /* for going back */
 	NSTimer *_tick, *_next;
-	NSDate *_nextSync, *_awakeUntil, *_barUntil, *_settingsUntil;
+	NSDate *_nextSync, *_awakeUntil, *_barUntil, *_settingsUntil, *_lastSync, *_lastProbe;
 	CGSize _size;
 	BOOL _paused, _loading, _asleep, _running, _again, _syncAgain;
 	dispatch_queue_t _decode;
@@ -119,6 +119,15 @@ static UIImage *trimmed(UIImage *raw)
 	_info.numberOfLines = 2;
 	[_bar addSubview:_info];
 	[v addSubview:_bar];
+
+	_offline = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, r.size.width, 28)];
+	_offline.autoresizingMask = UIFlexWidth;
+	_offline.backgroundColor = [UIColor colorWithRed:0.8 green:0 blue:0 alpha:0.6];
+	_offline.textColor = [UIColor whiteColor];
+	_offline.textAlignment = UITextAlignmentCenter;
+	_offline.font = [UIFont systemFontOfSize:15];
+	_offline.hidden = YES;
+	[v addSubview:_offline];
 
 	_dark = [[UIView alloc] initWithFrame:r];
 	_dark.autoresizingMask = UIFlexWidth | UIFlexHeight;
@@ -196,9 +205,25 @@ static UIImage *trimmed(UIImage *raw)
 	/* the clock can jump at boot: never wait longer than one interval */
 	if (!_nextSync || [_nextSync timeIntervalSinceDate:now] <= 0 || [_nextSync timeIntervalSinceDate:now] > _store.syncMinutes * 60)
 		[self sync];
+	/* streaming ahead: make room for the next ones before the usual check */
+	else if (-[_lastSync timeIntervalSinceNow] > 120 && _store.wantsMore)
+		[self sync];
+	/* notice a lost server soon, also when checks for photos are hours apart */
+	if (_store.offlineBanner && !_store.syncing && (!_lastProbe || fabs([_lastProbe timeIntervalSinceNow]) > 300)) {
+		_lastProbe = now;
+		[_store probe:^{ self->_nextSync = nil; }];
+	}
+	[self updateOffline];
 	if (!_asleep && !_paused && !_loading && !_next.isValid)
 		[self show:0];
 	[self snapshotIfAsked];
+}
+
+- (void)updateOffline
+{
+	NSString *t = _store.offlineText;
+	_offline.hidden = !t;
+	_offline.text = t;
 }
 
 - (void)sync
@@ -206,6 +231,7 @@ static UIImage *trimmed(UIImage *raw)
 	if (_store.syncing || !_size.width)
 		return;
 	CGSize size = _size;
+	_lastSync = [NSDate date];
 	_nextSync = [NSDate dateWithTimeIntervalSinceNow:_store.syncMinutes * 60];
 	[_store syncForSize:size done:^(BOOL ok) {
 		if (!CGSizeEqualToSize(size, self->_size))
@@ -223,6 +249,7 @@ static UIImage *trimmed(UIImage *raw)
 - (void)storeChanged
 {
 	[self updateMessage];
+	[self updateOffline];
 	if (_running && !_front.image && !_loading)
 		[self show:0];
 }
@@ -271,10 +298,13 @@ static UIImage *trimmed(UIImage *raw)
 		if (_queue.count > 1 && [_queue[0] isEqual:_shown.lastObject])
 			[_queue exchangeObjectAtIndex:0 withObjectAtIndex:_queue.count - 1];
 	}
-	NSString *p = _queue.firstObject;
-	if (p)
+	while (_queue.count) {
+		NSString *p = _queue[0];
 		[_queue removeObjectAtIndex:0];
-	return p;
+		if ([[NSFileManager defaultManager] fileExistsAtPath:p])        /* or it made room for another */
+			return p;
+	}
+	return nil;
 }
 
 - (void)show:(int)back
@@ -311,7 +341,7 @@ static UIImage *trimmed(UIImage *raw)
 				ready = UIGraphicsGetImageFromCurrentImageContext();
 				UIGraphicsEndImageContext();
 			} else if ([[NSFileManager defaultManager] fileExistsAtPath:path]) {
-				[[NSFileManager defaultManager] removeItemAtPath:path error:NULL];      /* damaged: fetched again */
+				[self->_store drop:path];       /* damaged: fetched again */
 			}
 		}
 		dispatch_async(dispatch_get_main_queue(), ^{ [self display:ready path:path]; });
@@ -328,6 +358,7 @@ static UIImage *trimmed(UIImage *raw)
 		return;
 	}
 	[_shown addObject:path];
+	[_store shown:path];
 	if (_shown.count > 50)
 		[_shown removeObjectAtIndex:0];
 
@@ -396,7 +427,8 @@ static UIImage *trimmed(UIImage *raw)
 	if (!_bar.hidden)
 		return [self hideBar];
 	_info.text = [NSString stringWithFormat:@"%@: %lu photos%@", [_store nameOf:_store.showing],
-		      (unsigned long)[_store photosForSize:_size].count, _store.syncing ? @"\nchecking for new ones\u2026" : @""];
+		      (unsigned long)[_store countForSize:_size],
+		      _store.syncing ? @"\nchecking for new ones\u2026" : _store.streaming ? @"\nstreaming ahead" : @""];
 	_bar.hidden = NO;
 	_barUntil = [NSDate dateWithTimeIntervalSinceNow:10];
 }
@@ -419,7 +451,7 @@ static UIImage *trimmed(UIImage *raw)
 {
 	[_queue removeAllObjects];
 	[_shown removeAllObjects];
-	if (![_store photosForSize:_size].count)
+	if (![_store countForSize:_size])
 		_front.image = nil;
 	if (_loading)
 		_again = YES;
@@ -470,7 +502,7 @@ static UIImage *trimmed(UIImage *raw)
 }
 
 /* For looking at the frame from a computer: `echo screen > snapshot-request`
-   (or `settings`, `mix`, `albums`) in DATA; the picture appears as snapshot.png. */
+   (or `settings`, `storage`, `mix`, `albums`) in DATA; the picture appears as snapshot.png. */
 - (void)snapshotIfAsked
 {
 	NSString *req = DATA @"/snapshot-request";
@@ -482,12 +514,14 @@ static UIImage *trimmed(UIImage *raw)
 		[[UIDevice currentDevice] setValue:@([what hasPrefix:@"landscape"] ? 3 : 1) forKey:@"orientation"];
 		return;
 	}
-	BOOL albums = [what hasPrefix:@"albums"], mix = [what hasPrefix:@"mix"], sheet = albums || mix || [what hasPrefix:@"settings"];
+	BOOL albums = [what hasPrefix:@"albums"], mix = [what hasPrefix:@"mix"], storage = [what hasPrefix:@"storage"], sheet = albums || mix || storage || [what hasPrefix:@"settings"];
 	if (sheet && !self.presentedViewController) {
 		if (albums)
 			[self pickAlbum];
 		else
 			[self openSettings];
+		if (storage)
+			[(SettingsController *)((UINavigationController *)self.presentedViewController).viewControllers[0] performSelector:@selector(showStorage) withObject:nil afterDelay:1];
 		if (mix)
 			[(SettingsController *)((UINavigationController *)self.presentedViewController).viewControllers[0] editMix:nil];
 		return;         /* taken at the next tick, when it is up */

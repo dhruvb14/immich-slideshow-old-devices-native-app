@@ -18,6 +18,9 @@ static NSUInteger count(Store *s) { return [s photosForSize:L].count; }
 static NSDate *at(int h, int m) {
 	time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm); tm.tm_hour = h; tm.tm_min = m; return [NSDate dateWithTimeIntervalSince1970:mktime(&tm)];
 }
+@interface Store (Test)
+- (void)forget:(NSString *)sid;
+@end
 int main(int c, char **v) { @autoreleasepool {
 	port = @(v[1]);
 	NSString *dir = @(v[2]);
@@ -77,10 +80,12 @@ int main(int c, char **v) { @autoreleasepool {
 	OK([s photosForSize:T].count == 18 && [[s photosForSize:T][0] rangeOfString:@"768x1024"].length, "adding fetches every photo for both orientations at once");
 	for (Source *o in s.sources)
 		[[NSFileManager defaultManager] removeItemAtPath:[dir stringByAppendingFormat:@"/cache/%@/768x1024", o.sid] error:NULL];
+	[s forget:nil];
 	OK([s photosForSize:T].count == 18, "turned: the other side's photos until its own are here");
 	NSString *one = [s photosForSize:L][0], *w = [one.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent stringByAppendingFormat:@"/%dx%d", (int)T.width, (int)T.height];
 	[[NSFileManager defaultManager] createDirectoryAtPath:w withIntermediateDirectories:YES attributes:nil error:NULL];
 	[[NSFileManager defaultManager] copyItemAtPath:one toPath:[w stringByAppendingPathComponent:one.lastPathComponent] error:NULL];
+	[s forget:nil];
 	OK([s photosForSize:T].count == 18, "turned: one of its own is no reason to show only that one");
 	s.showDefault = x.sid;
 	OK(count(s) == 6 && [[s photosForSize:L][0] rangeOfString:x.sid].length, "pinned to one");
@@ -100,6 +105,61 @@ int main(int c, char **v) { @autoreleasepool {
 	[s removeSource:y];
 	OK(!s.mixes.count && [s.showing isEqual:ShowAll] && count(s) == 6, "an empty mix goes, all albums instead");
 	(void)z;
+	/* streaming ahead: a fake photo is 5004 bytes, so 0.1 MB holds 10 in both orientations */
+	NSString *base = [NSString stringWithFormat:@"http://127.0.0.1:%@/frame/?album_id=a1", port];
+	[s.sources removeAllObjects];
+	s.showDefault = ShowAll;
+	Source *big = [s addSourceNamed:@"Big" url:[base stringByAppendingString:@"&n=40"]];
+	s.limitMB = 0.1;
+	OK(check(s) && count(s) == 10 && [s photosForSize:T].count == 10 && s.streaming, "40 photos, room for 10: streams ahead (%s)", [s statusOf:big].UTF8String);
+	OK(s.streamingText.length && [s.storageText rangeOfString:@"0 MB"].length, "and says so (%s)", s.storageText.UTF8String);
+	NSArray *before = [s photosForSize:L];
+	OK(!s.wantsMore, "nothing shown yet, nothing to fetch");
+	for (int i = 0; i < 4; i++) [s shown:before[i]];
+	OK([s photosForSize:L].count == 6 && count(s) == 6 && [s countForSize:L] == 10 && s.wantsMore, "4 shown: the other 6 come first");
+	OK(check(s) && [s countForSize:L] == 10 && count(s) == 10 && !there(before[0]) && !there(before[3]) && there(before[4]) && !s.wantsMore, "4 new ones took their place");
+	NSMutableSet *ever = [NSMutableSet new];
+	s.shuffle = NO;         /* the oldest first */
+	for (int i = 0; i < 40; i++) {
+		for (NSString *p in [[s photosForSize:L] subarrayWithRange:NSMakeRange(0, 4)]) { [ever addObject:p.lastPathComponent]; [s shown:p]; }
+		check(s);
+	}
+	OK(ever.count == 40, "all 40 come by in time");
+	s.shuffle = YES;
+	for (NSString *p in [s photosForSize:L]) [s shown:p];
+	set(@"down=1");
+	OK(!check(s) && count(s) == 10 && there([s photosForSize:L][9]), "server down, all shown: they start over, none is deleted");
+	[s save]; s = [[Store alloc] initWithFolder:dir]; big = s.sources[0];
+	OK(count(s) == 10 && s.streaming && s.limitMB == 0.1, "the same after a restart");
+	OK(!s.offlineText, "15 minutes offline before the banner");
+	check(s); s.offlineMinutes = 0;
+	OK([s.offlineText isEqual:@"Server offline"], "then the banner");
+	s.offlineBanner = NO;
+	[s save]; s = [[Store alloc] initWithFolder:dir]; big = s.sources[0]; check(s);
+	OK(!s.offlineBanner && !s.offlineText, "switched off for good: no banner, also after a restart");
+	s.offlineBanner = YES;
+	set(@"down=0");
+	OK(check(s) && !s.offlineText && count(s) == 10, "server back: banner gone, new photos in");
+	__block int lost = 0;
+	[s probe:^{ lost++; }]; [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+	OK(!lost && !s.offlineText, "a quick look finds the server up");
+	set(@"down=1");
+	[s probe:^{ lost++; }]; [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+	OK(lost == 1 && s.offlineText.length, "and down");
+	set(@"down=0");
+	Source *two = [s addSourceNamed:@"Two" url:[base stringByAppendingString:@"&n=30"]];
+	OK(check(s) && [s photosForSize:L].count == 10 && [[s statusOf:big] hasPrefix:@"5 of 40"] && [[s statusOf:two] hasPrefix:@"5 of 30"], "a second album: 5 each");
+	Source *small = [s addSourceNamed:@"Small" url:[base stringByAppendingString:@"&n=2"]];
+	OK(check(s) && [[s statusOf:big] hasPrefix:@"4 of 40"] && [[s statusOf:small] hasPrefix:@"2 photos"], "a small one is whole, the others share the rest");
+	[s purge:two]; [s purge:small];
+	OK(check(s) && !there([dir stringByAppendingFormat:@"/cache/%@", two.sid]) && [[s statusOf:two] isEqual:@"Off"] && count(s) == 10, "purged: off, photos gone, the room goes to the rest");
+	s.limitMB = 0;
+	OK(check(s) && count(s) == 40 && !s.streaming && !s.streamingText, "limit raised: the whole album");
+	s.limitMB = 0.05;
+	OK(check(s) && count(s) == 5 && s.streaming, "limit lowered: cut to it");
+	big.enabled = NO;
+	OK([[s statusOf:big] isEqual:@"Off \u00b7 5 photos kept"], "off: its photos are kept");
+	s.limitMB = 0;
 	s.night = YES; s.nightStart = 22 * 60; s.nightEnd = 7 * 60;
 	OK([s isNightAt:at(23, 0)] && [s isNightAt:at(6, 59)] && ![s isNightAt:at(7, 0)] && ![s isNightAt:at(12, 0)], "night past midnight");
 	s.nightStart = 60; s.nightEnd = 120;

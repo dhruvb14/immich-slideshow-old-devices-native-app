@@ -34,6 +34,7 @@ enum { UIInterfaceOrientationMaskAll = 30 };
 @interface UIColor : NSObject
 + (UIColor *)colorWithWhite:(CGFloat)w alpha:(CGFloat)a;
 + (UIColor *)blackColor; + (UIColor *)whiteColor; + (UIColor *)grayColor; + (UIColor *)redColor;
++ (UIColor *)colorWithRed:(CGFloat)r green:(CGFloat)g blue:(CGFloat)b alpha:(CGFloat)a;
 @end
 @interface UIFont : NSObject
 + (UIFont *)systemFontOfSize:(CGFloat)s;
@@ -130,6 +131,7 @@ void UIGraphicsEndImageContext(void);
 @end
 
 @interface NSIndexPath (UIKitMini)
++ (NSIndexPath *)indexPathForRow:(NSInteger)r inSection:(NSInteger)s;
 @property(readonly) NSInteger section, row;
 @end
 @interface UITableViewCell : UIView
@@ -138,7 +140,8 @@ void UIGraphicsEndImageContext(void);
 @property(strong, nullable) UIView *accessoryView; @property NSInteger accessoryType, selectionStyle;
 @end
 @interface UITableView : UIView
-- (void)reloadData; - (void)deselectRowAtIndexPath:(NSIndexPath *)p animated:(BOOL)a;
+- (void)reloadData;
+- (void)scrollToRowAtIndexPath:(NSIndexPath *)p atScrollPosition:(NSInteger)s animated:(BOOL)a; - (void)deselectRowAtIndexPath:(NSIndexPath *)p animated:(BOOL)a;
 @end
 @interface UITableViewController : UIViewController
 - (instancetype)initWithStyle:(NSInteger)s;

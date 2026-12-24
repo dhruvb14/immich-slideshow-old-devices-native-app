@@ -9,7 +9,10 @@ NSString *const StoreChanged = @"StoreChanged";
 #ifndef CHECK_SPACING
 #define CHECK_SPACING    240    /* seconds between checks that count */
 #endif
-#define KEEP_FREE        (500ULL << 20)
+#define EMPTY            @"the server lists no photos"
+#define KEEP_FREE        (500ULL << 20)  /* never fill the disk beyond this */
+#define RESERVE          2147483648.0   /* what an automatic limit leaves */
+#define TYPICAL          150000.0       /* bytes in a photo, until there are some to measure */
 
 NSString *const ShowAll = @"all";
 
@@ -19,7 +22,18 @@ NSString *const ShowAll = @"all";
 @end
 
 @implementation Store {
-	NSMutableDictionary *_state;    /* sid -> {listed, lastOK, lastTry, error, missing} */
+	/* @synchronized (_state) guards these */
+	NSMutableDictionary *_state;    /* sid -> {listed, lastOK, error, missing, quota, cursor} */
+	NSMutableDictionary<NSString *, NSMutableSet *> *_seen;         /* shown, of sources with a quota */
+	NSMutableDictionary<NSString *, NSNumber *> *_down;             /* uptime when it stopped answering */
+	NSSet *_live;                   /* sources that are on */
+	double _need, _room, _used;     /* bytes */
+	BOOL _seenChanged;
+
+	NSMutableDictionary<NSString *, NSMutableSet *> *_names;        /* "sid/WxH" -> ids on disk; guards itself */
+	NSMutableDictionary *_lastLog;
+	double _left;                   /* bytes this sync may still add; _queue only */
+	BOOL _overflow, _guessed;
 	dispatch_queue_t _queue;
 	NSURLSession *_session;
 }
@@ -31,6 +45,10 @@ NSString *const ShowAll = @"all";
 	_folder = [folder copy];
 	_sources = [NSMutableArray new];
 	_mixes = [NSMutableArray new];
+	_names = [NSMutableDictionary new];
+	_seen = [NSMutableDictionary new];
+	_down = [NSMutableDictionary new];
+	_lastLog = [NSMutableDictionary new];
 	_queue = dispatch_queue_create("sync", DISPATCH_QUEUE_SERIAL);
 	NSURLSessionConfiguration *c = [NSURLSessionConfiguration ephemeralSessionConfiguration];
 	c.timeoutIntervalForRequest = 30;
@@ -126,6 +144,9 @@ static double num(NSDictionary *d, NSString *k, double def, double lo, double hi
 	_seconds = num(c, @"seconds", 10, 3, 3600);
 	_fade = num(c, @"fade", 1, 0, 5);
 	_syncMinutes = num(c, @"syncMinutes", 15, 5, 1440);
+	_limitMB = num(c, @"limitMB", 0, 0, 1e7);
+	_offlineBanner = num(c, @"offlineBanner", 1, 0, 1) != 0;
+	_offlineMinutes = num(c, @"offlineMinutes", 15, 0, 1440);
 	_shuffle = num(c, @"shuffle", 1, 0, 1) != 0;
 	_night = num(c, @"night", 0, 0, 1) != 0;
 	_nightStart = num(c, @"nightStart", 22 * 60, 0, 1439);
@@ -136,12 +157,29 @@ static double num(NSDictionary *d, NSString *k, double def, double lo, double hi
 	for (NSString *k in st)
 		if (kind(st[k], [NSDictionary class]))
 			_state[k] = st[k];
+	NSDictionary *seen = [self json:@"seen.json"];
+	for (NSString *k in seen)
+		if (kind(seen[k], [NSArray class]))
+			_seen[k] = [NSMutableSet setWithArray:seen[k]];
+	[self updateLive];
 	if (fresh)
 		[self save];
 }
 
+- (void)updateLive
+{
+	NSMutableSet *on = [NSMutableSet new];
+	for (Source *s in _sources)
+		if (s.enabled)
+			[on addObject:s.sid];
+	@synchronized (_state) { _live = on; }
+}
+
+- (BOOL)isLive:(NSString *)sid { @synchronized (_state) { return [_live containsObject:sid]; } }
+
 - (void)save
 {
+	[self updateLive];
 	NSMutableArray *a = [NSMutableArray new];
 	for (Source *s in _sources)
 		[a addObject:@{@"id": s.sid, @"name": s.name, @"url": s.url, @"enabled": @(s.enabled)}];
@@ -150,7 +188,8 @@ static double num(NSDictionary *d, NSString *k, double def, double lo, double hi
 		[mixes addObject:@{@"id": m.mid, @"name": m.name, @"sources": m.sids}];
 	[self write:@{@"sources": a, @"mixes": mixes, @"show": _showDefault ?: ShowAll, @"seconds": @(_seconds), @"fade": @(_fade), @"syncMinutes": @(_syncMinutes),
 		      @"shuffle": @(_shuffle), @"night": @(_night), @"nightStart": @(_nightStart),
-		      @"nightEnd": @(_nightEnd)} to:@"config.json"];
+		      @"nightEnd": @(_nightEnd), @"limitMB": @(_limitMB),
+		      @"offlineBanner": @(_offlineBanner), @"offlineMinutes": @(_offlineMinutes)} to:@"config.json"];
 }
 
 - (BOOL)isNightAt:(NSDate *)date
@@ -202,6 +241,25 @@ static double num(NSDictionary *d, NSString *k, double def, double lo, double hi
 		if (!s.count)
 			[_mixes removeObject:m];
 	}
+}
+
+- (void)purge:(Source *)source
+{
+	NSString *sid = source.sid;
+	source.enabled = NO;
+	[self save];
+	dispatch_async(_queue, ^{
+		[[NSFileManager defaultManager] removeItemAtPath:[self cacheOf:sid] error:NULL];
+		[self forget:sid];
+		@synchronized (self->_state) {
+			NSMutableDictionary *st = [self->_state[sid] mutableCopy];
+			[st removeObjectsForKeys:@[@"quota", @"cursor", @"missing"]];
+			if (st)
+				self->_state[sid] = st;
+			[self->_seen removeObjectForKey:sid];
+		}
+		[self changed];
+	});
 }
 
 - (void)moveSource:(Source *)source to:(NSString *)url
@@ -284,24 +342,153 @@ static NSString *sizeName(CGSize s) { return [NSString stringWithFormat:@"%dx%d"
 	NSMutableArray *a = [NSMutableArray new];
 	for (NSString *f in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:NULL])
 		if ([f.pathExtension isEqual:@"jpg"])
-			[a addObject:f];
-	return [a sortedArrayUsingSelector:@selector(compare:)];
+			[a addObject:f.stringByDeletingPathExtension];
+	return a;
+}
+
+/* ids on disk for one size, from memory: there can be tens of thousands */
+- (NSSet *)names:(NSString *)sid size:(NSString *)size
+{
+	NSString *k = [sid stringByAppendingFormat:@"/%@", size];
+	@synchronized (_names) {
+		if (!_names[k])
+			_names[k] = [NSMutableSet setWithArray:[self jpegsIn:[[self path:@"cache"] stringByAppendingPathComponent:k]]];
+		return [_names[k] copy];
+	}
+}
+
+- (NSUInteger)countOf:(NSString *)sid size:(NSString *)size
+{
+	NSString *k = [sid stringByAppendingFormat:@"/%@", size];
+	@synchronized (_names) {
+		if (_names[k])
+			return _names[k].count;
+	}
+	return [self names:sid size:size].count;
+}
+
+- (void)forget:(NSString *)sid
+{
+	@synchronized (_names) {
+		for (NSString *k in _names.allKeys)
+			if (!sid || [k hasPrefix:[sid stringByAppendingString:@"/"]])
+				[_names removeObjectForKey:k];
+	}
+}
+
+- (NSArray *)sizesOf:(NSString *)sid
+{
+	return [[NSFileManager defaultManager] contentsOfDirectoryAtPath:[self cacheOf:sid] error:NULL] ?: @[];
+}
+
+- (NSMutableSet *)idsOf:(NSString *)sid
+{
+	NSMutableSet *all = [NSMutableSet new];
+	for (NSString *n in [self sizesOf:sid])
+		[all unionSet:[self names:sid size:n]];
+	return all;
+}
+
+/* deletes one photo in all sizes; returns the bytes that frees */
+- (double)delete:(NSString *)i of:(NSString *)sid
+{
+	double freed = 0;
+	NSFileManager *fm = [NSFileManager defaultManager];
+	for (NSString *n in [self sizesOf:sid]) {
+		NSString *p = [NSString stringWithFormat:@"%@/%@/%@.jpg", [self cacheOf:sid], n, i];
+		freed += [fm attributesOfItemAtPath:p error:NULL].fileSize;
+		[fm removeItemAtPath:p error:NULL];
+		@synchronized (_names) { [_names[[sid stringByAppendingFormat:@"/%@", n]] removeObject:i]; }
+	}
+	@synchronized (_state) { [_seen[sid] removeObject:i]; }
+	return freed;
+}
+
+- (void)drop:(NSString *)path
+{
+	NSArray *p = path.pathComponents;
+	[[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
+	if (p.count > 3)
+		@synchronized (_names) {
+			[_names[[NSString stringWithFormat:@"%@/%@", p[p.count - 3], p[p.count - 2]]] removeObject:path.lastPathComponent.stringByDeletingPathExtension];
+		}
+}
+
+- (void)shown:(NSString *)path
+{
+	NSArray *p = path.pathComponents;
+	if (p.count < 4)
+		return;
+	NSString *sid = p[p.count - 3];
+	@synchronized (_state) {
+		if (!_state[sid][@"quota"])
+			return;
+		if (!_seen[sid])
+			_seen[sid] = [NSMutableSet new];
+		[_seen[sid] addObject:path.lastPathComponent.stringByDeletingPathExtension];
+		_seenChanged = YES;
+	}
+}
+
+- (BOOL)wantsMore
+{
+	NSArray *showing = [self sourcesOf:self.showing];
+	@synchronized (_state) {
+		for (Source *s in showing) {
+			NSNumber *q = _state[s.sid][@"quota"];
+			if (q && _seen[s.sid].count * 4 >= MAX(q.unsignedIntegerValue, 4u))
+				return YES;
+		}
+	}
+	return NO;
+}
+
+/* ids in order, beginning after the cursor: with a quota the oldest come first */
+static NSArray *after(NSString *cursor, NSArray *ids)
+{
+	NSArray *a = [ids sortedArrayUsingSelector:@selector(compare:)];
+	if (!cursor)
+		return a;
+	NSUInteger n = 0;
+	while (n < a.count && [a[n] compare:cursor] <= 0)
+		n++;
+	return [[a subarrayWithRange:NSMakeRange(n, a.count - n)] arrayByAddingObjectsFromArray:[a subarrayWithRange:NSMakeRange(0, n)]];
+}
+
+/* which orientation's photos to use: just turned, all of the other one's until half
+   of this one's are here */
+- (NSString *)bestSize:(CGSize)size of:(NSString *)sid
+{
+	NSString *n = sizeName(size), *turned = sizeName(CGSizeMake(size.height, size.width));
+	return [self countOf:sid size:n] * 2 < [self countOf:sid size:turned] ? turned : n;
+}
+
+- (NSUInteger)countForSize:(CGSize)size
+{
+	NSUInteger c = 0;
+	for (Source *s in [self sourcesOf:self.showing])
+		c += [self countOf:s.sid size:[self bestSize:size of:s.sid]];
+	return c;
 }
 
 - (NSArray<NSString *> *)photosForSize:(CGSize)size
 {
 	NSMutableArray *a = [NSMutableArray new];
 	for (Source *s in [self sourcesOf:self.showing]) {
-		NSString *dir = [[self cacheOf:s.sid] stringByAppendingPathComponent:sizeName(size)];
-		NSString *turned = [[self cacheOf:s.sid] stringByAppendingPathComponent:sizeName(CGSizeMake(size.height, size.width))];
-		NSArray *f = [self jpegsIn:dir], *g = [self jpegsIn:turned];
-		/* just turned: all of the other orientation's, until half of this one's are here */
-		if (f.count * 2 < g.count) {
-			dir = turned;
-			f = g;
+		NSString *n = [self bestSize:size of:s.sid], *cursor = nil;
+		NSString *dir = [[self cacheOf:s.sid] stringByAppendingPathComponent:n];
+		NSSet *all = [self names:s.sid size:n];
+		@synchronized (_state) {
+			if (_state[s.sid][@"quota"]) {  /* those not shown yet; again from the start when there are none */
+				cursor = _state[s.sid][@"cursor"];
+				NSMutableSet *fresh = [all mutableCopy];
+				[fresh minusSet:_seen[s.sid] ?: [NSSet set]];
+				if (fresh.count)
+					all = fresh;
+			}
 		}
-		for (NSString *n in f)
-			[a addObject:[dir stringByAppendingPathComponent:n]];
+		for (NSString *i in _shuffle ? all.allObjects : after(cursor, all.allObjects))
+			[a addObject:[dir stringByAppendingFormat:@"/%@.jpg", i]];
 	}
 	return a;
 }
@@ -310,21 +497,24 @@ static NSString *sizeName(CGSize s) { return [NSString stringWithFormat:@"%dx%d"
 {
 	NSDictionary *st;
 	@synchronized (_state) { st = [_state[source.sid] copy]; }
-	if (!source.enabled)
-		return @"Off";
-	NSMutableSet *ids = [NSMutableSet new];
-	NSString *dir = [self cacheOf:source.sid];
-	NSUInteger files = 0, all = [st[@"listed"] unsignedIntegerValue] * 2;     /* two orientations */
-	for (NSString *n in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:NULL]) {
-		NSArray *f = [self jpegsIn:[dir stringByAppendingPathComponent:n]];
-		[ids addObjectsFromArray:f];
-		files += f.count;
+	NSUInteger files = 0, photos = 0, listed = [st[@"listed"] unsignedIntegerValue];
+	NSNumber *quota = st[@"quota"];
+	for (NSString *n in [self sizesOf:source.sid]) {
+		NSUInteger c = [self countOf:source.sid size:n];
+		files += c;
+		photos = MAX(photos, c);
 	}
-	NSString *r = [NSString stringWithFormat:@"%lu photos on this iPad", (unsigned long)ids.count];
-	if (_syncing && !st[@"error"] && files < all)
+	if (!source.enabled)
+		return photos ? [NSString stringWithFormat:@"Off \u00b7 %lu photos kept", (unsigned long)photos] : @"Off";
+	NSUInteger all = (quota ? quota.unsignedIntegerValue : listed) * 2;     /* two orientations */
+	NSString *r = quota ? [NSString stringWithFormat:@"%lu of %lu photos here", (unsigned long)photos, (unsigned long)listed]
+			    : [NSString stringWithFormat:@"%lu photos on this iPad", (unsigned long)photos];
+	if (_syncing && !st[@"error"] && files < all - (quota ? all / 20 : 0))
 		return [r stringByAppendingFormat:@" \u00b7 downloading, %lu%%", (unsigned long)(files * 100 / all)];
 	if (st[@"error"])
 		return [r stringByAppendingFormat:@" \u00b7 %@", st[@"error"]];
+	if (quota)
+		return [r stringByAppendingString:@" \u00b7 streaming ahead"];
 	if (st[@"lastOK"]) {
 		char when[32];
 		time_t t = [st[@"lastOK"] longValue];
@@ -332,6 +522,238 @@ static NSString *sizeName(CGSize s) { return [NSString stringWithFormat:@"%dx%d"
 		return [r stringByAppendingFormat:@" \u00b7 checked %s", when];
 	}
 	return [r stringByAppendingString:@" \u00b7 not checked yet"];
+}
+
+#pragma mark storage
+
+static NSString *bytes(double b)
+{
+	return b >= 1e9 ? [NSString stringWithFormat:@"%.1f GB", b / 1e9] : [NSString stringWithFormat:@"%.0f MB", b / 1e6];
+}
+
+- (BOOL)streaming
+{
+	@synchronized (_state) {
+		for (NSString *sid in _live)
+			if (_state[sid][@"quota"])
+				return YES;
+	}
+	return NO;
+}
+
+- (NSString *)storageText
+{
+	@synchronized (_state) {
+		return _room ? [NSString stringWithFormat:@"%@ used of %@", bytes(_used), bytes(_room)] : @"Not measured yet";
+	}
+}
+
+- (NSString *)streamingText
+{
+	if (!self.streaming)
+		return nil;
+	@synchronized (_state) {
+		return [NSString stringWithFormat:@"Your albums need about %@, which is more than fits. The frame streams ahead: it keeps an equal part of every album and swaps photos it has shown for new ones. To keep whole albums, raise the limit, or tap a source to remove its photos.", _need ? bytes(_need) : @"more space"];
+	}
+}
+
+/* average size of a saved photo of one source, from a sample */
+- (double)averageOf:(NSString *)sid
+{
+	double sum = 0;
+	int n = 0;
+	for (NSString *size in [self sizesOf:sid]) {
+		NSArray *ids = [self names:sid size:size].allObjects;
+		for (NSUInteger i = 0; i < ids.count; i += MAX(1u, ids.count / 50), n++)
+			sum += [[NSFileManager defaultManager] attributesOfItemAtPath:
+				[NSString stringWithFormat:@"%@/%@/%@.jpg", [self cacheOf:sid], size, ids[i]] error:NULL].fileSize;
+	}
+	if (sum)
+		return sum / n;
+	_guessed = YES;
+	return TYPICAL;
+}
+
+/* Decides who may keep how much: sets or clears every source's quota. */
+- (void)plan:(NSArray *)todo limit:(double)limit
+{
+	NSMutableDictionary *avg = [NSMutableDictionary new], *need = [NSMutableDictionary new];
+	NSMutableSet *on = [NSMutableSet new];
+	double used = 0, off = 0, total = 0, least = 0;
+	NSString *cache = [self path:@"cache"];
+
+	_guessed = NO;
+	for (NSArray *t in todo)
+		[on addObject:t[0]];
+	for (NSString *sid in [on setByAddingObjectsFromArray:[[NSFileManager defaultManager] contentsOfDirectoryAtPath:cache error:NULL] ?: @[]]) {
+		double a = [self averageOf:sid], files = 0;
+		for (NSString *n in [self sizesOf:sid])
+			files += [self countOf:sid size:n];
+		used += files * a;
+		if (![on containsObject:sid]) {
+			off += files * a;
+			continue;
+		}
+		avg[sid] = @(a);
+		@synchronized (_state) { need[sid] = @(MAX([_state[sid][@"listed"] doubleValue] * 2, files) * a); }
+		total += [need[sid] doubleValue];
+	}
+	double free = [[[NSFileManager defaultManager] attributesOfFileSystemForPath:_folder error:NULL][NSFileSystemFreeSize] doubleValue];
+	double room = MAX(0, used + free - RESERVE);
+	if (limit > 0)
+		room = MIN(room, limit);
+	/* a frame with nothing to show helps nobody */
+	int few = limit > 0 && limit < 1e8 ? 1 : 20;
+	BOOL stream = total > (self.streaming ? 0.9 : 1) * (room - off);        /* not to and fro */
+	double share = MAX(0, room - off);
+	NSUInteger n = need.count;
+
+	for (NSString *sid in [need keysSortedByValueUsingSelector:@selector(compare:)]) {
+		double part = share / n--, want = [need[sid] doubleValue], one = 2 * [avg[sid] doubleValue];
+		@synchronized (_state) {
+			NSMutableDictionary *st = [_state[sid] mutableCopy] ?: [NSMutableDictionary new];
+			if (stream && want > part && want > few * one) {
+				st[@"quota"] = @((long)MAX(few, floor(part / one)));
+				want = [st[@"quota"] doubleValue] * one;
+			} else {
+				[st removeObjectsForKeys:@[@"quota", @"cursor"]];
+				[_seen removeObjectForKey:sid];
+			}
+			_state[sid] = st;
+		}
+		least += want;
+		share = MAX(0, share - want);
+	}
+	_left = MAX(room - used, least + off - used);
+	_overflow = NO;
+	@synchronized (_state) {
+		_need = total + off;
+		_room = room;
+		_used = used;
+	}
+}
+
+/* With a quota: which photos to have next, and in old those that were shown and
+   can go, one for each new one.  Without: all. */
+- (NSArray *)choose:(NSArray *)ids of:(NSString *)sid fresh:(NSMutableSet *)fresh old:(NSMutableArray *)old
+{
+	NSMutableDictionary *st;
+	NSMutableSet *have = [self idsOf:sid], *seen;
+	@synchronized (_state) {
+		st = [_state[sid] mutableCopy];
+		seen = [_seen[sid] mutableCopy] ?: [NSMutableSet new];
+	}
+	if (!st[@"quota"])
+		return ids ?: @[];
+	NSUInteger quota = [st[@"quota"] unsignedIntegerValue];
+	NSString *cursor = st[@"cursor"];
+	[seen intersectSet:have];
+	NSMutableSet *unseen = [have mutableCopy];
+	[unseen minusSet:seen];
+	NSArray *keep = after(cursor, unseen.allObjects);
+
+	[old addObjectsFromArray:after(cursor, seen.allObjects)];
+	/* over the quota, a little is fine: what was shown goes first, then the last to come */
+	if (have.count > quota + quota / 20) {
+		while (old.count && have.count > quota) {
+			_left += [self delete:old[0] of:sid];
+			[have removeObject:old[0]];
+			[old removeObjectAtIndex:0];
+		}
+		if (keep.count > quota) {
+			for (NSUInteger n = quota; n < keep.count; n++)
+				_left += [self delete:keep[n] of:sid];
+			keep = [keep subarrayWithRange:NSMakeRange(0, quota)];
+			cursor = keep.lastObject;
+			@synchronized (_state) {
+				st[@"cursor"] = cursor;
+				_state[sid] = st;
+			}
+		}
+		have = [self idsOf:sid];
+	}
+	NSMutableArray *next = [keep mutableCopy];
+	for (NSString *i in after(cursor, ids ?: @[])) {
+		if (next.count >= quota)
+			break;
+		if ([have containsObject:i])
+			continue;
+		[next addObject:i];
+		[fresh addObject:i];
+	}
+	/* photos no longer listed count as kept, but cannot be fetched */
+	NSSet *listed = [NSSet setWithArray:ids ?: @[]];
+	return [next filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF IN %@", listed]];
+}
+
+static NSURL *endpoint(NSString *base, NSString *file, NSString *query)
+{
+	NSURLComponents *c = [NSURLComponents componentsWithString:base];
+	NSString *p = c.path.length ? c.path : @"/";
+	if (![p hasSuffix:@"/"])
+		p = p.pathExtension.length ? [p stringByDeletingLastPathComponent] : p;
+	if (![p hasSuffix:@"/"])
+		p = [p stringByAppendingString:@"/"];
+	c.path = [p stringByAppendingString:file];
+	if (query)
+		c.query = query;
+	return c.URL;
+}
+
+#pragma mark offline
+
+- (void)answered:(BOOL)yes source:(NSString *)sid
+{
+	@synchronized (_state) {
+		if (yes)
+			[_down removeObjectForKey:sid];
+		else if (!_down[sid])
+			_down[sid] = @([NSProcessInfo processInfo].systemUptime);       /* the clock can jump */
+	}
+}
+
+- (NSString *)offlineText
+{
+	NSMutableArray *names = [NSMutableArray new];
+	NSUInteger on = 0;
+	double now = [NSProcessInfo processInfo].systemUptime;
+	if (!_offlineBanner)
+		return nil;
+	for (Source *s in _sources) {
+		on += s.enabled;
+		@synchronized (_state) {
+			if (s.enabled && _down[s.sid] && now - _down[s.sid].doubleValue >= _offlineMinutes * 60)
+				[names addObject:s.name];
+		}
+	}
+	if (!names.count)
+		return nil;
+	return names.count == on ? @"Server offline" : [@"Server offline: " stringByAppendingString:[names componentsJoinedByString:@", "]];
+}
+
+- (void)probe:(void (^)(void))lost
+{
+	NSMutableArray *ask = [NSMutableArray new];
+	for (Source *s in _sources)
+		@synchronized (_state) {
+			if (s.enabled && !_down[s.sid])
+				[ask addObject:@[s.sid, s.url]];
+		}
+	dispatch_async(dispatch_get_global_queue(0, 0), ^{
+		BOOL any = NO;
+		for (NSArray *a in ask) {
+			NSInteger code = 0;
+			NSString *error = nil;
+			/* proxy.php without a photo: a short "bad request" from a server that is up */
+			[self get:endpoint(a[1], @"proxy.php", nil) code:&code error:&error];
+			if (!code || code == 404 || code >= 500) {
+				[self answered:NO source:a[0]];
+				any = YES;
+			}
+		}
+		if (any)
+			dispatch_async(dispatch_get_main_queue(), lost);
+	});
 }
 
 #pragma mark sync
@@ -367,20 +789,6 @@ static NSString *sizeName(CGSize s) { return [NSString stringWithFormat:@"%dx%d"
 			[ids addObject:i];
 	}
 	return ids.array;
-}
-
-static NSURL *endpoint(NSString *base, NSString *file, NSString *query)
-{
-	NSURLComponents *c = [NSURLComponents componentsWithString:base];
-	NSString *p = c.path.length ? c.path : @"/";
-	if (![p hasSuffix:@"/"])
-		p = p.pathExtension.length ? [p stringByDeletingLastPathComponent] : p;
-	if (![p hasSuffix:@"/"])
-		p = [p stringByAppendingString:@"/"];
-	c.path = [p stringByAppendingString:file];
-	if (query)
-		c.query = query;
-	return c.URL;
 }
 
 - (NSData *)get:(NSURL *)url code:(NSInteger *)code error:(NSString **)error
@@ -428,19 +836,14 @@ static BOOL isImage(NSData *d)
 	});
 }
 
-- (void)deleteGone:(NSSet *)listed state:(NSMutableDictionary *)st cache:(NSString *)cache
+- (void)deleteGone:(NSSet *)listed of:(NSString *)sid state:(NSMutableDictionary *)st
 {
-	NSFileManager *fm = [NSFileManager defaultManager];
-	NSArray *sizes = [fm contentsOfDirectoryAtPath:cache error:NULL];
-	NSMutableSet *have = [NSMutableSet new];
+	NSMutableSet *have = [self idsOf:sid];
 	NSMutableDictionary *missing = [kind(st[@"missing"], [NSDictionary class]) mutableCopy] ?: [NSMutableDictionary new];
 	double now = [NSDate date].timeIntervalSince1970, last = [st[@"lastCount"] doubleValue];
 	BOOL count = now - last >= CHECK_SPACING || now < last;
 	NSUInteger gone = 0;
 
-	for (NSString *n in sizes)
-		for (NSString *f in [self jpegsIn:[cache stringByAppendingPathComponent:n]])
-			[have addObject:f.stringByDeletingPathExtension];
 	for (NSString *i in missing.allKeys)
 		if ([listed containsObject:i] || ![have containsObject:i])
 			[missing removeObjectForKey:i];
@@ -452,8 +855,7 @@ static BOOL isImage(NSData *d)
 		missing[i] = @(c);
 		if (c < needed)
 			continue;
-		for (NSString *n in sizes)
-			[fm removeItemAtPath:[NSString stringWithFormat:@"%@/%@/%@.jpg", cache, n, i] error:NULL];
+		[self delete:i of:sid];
 		[missing removeObjectForKey:i];
 		gone++;
 	}
@@ -464,40 +866,66 @@ static BOOL isImage(NSData *d)
 		[self log:[NSString stringWithFormat:@"removed %lu photos no longer on the server", (unsigned long)gone]];
 }
 
-/* The photos in ids that are not here yet, for one orientation.  Returns why it
-   stopped early; photos the server could not give go into failed. */
-- (NSString *)fetch:(NSArray *)ids of:(NSString *)sid url:(NSString *)url size:(CGSize)size failed:(NSMutableSet *)failed added:(NSUInteger *)added
+/* The photos in ids that are not here yet, for one orientation.  A new one (in
+   fresh) takes the place of one in old.  Returns why it stopped early; photos the
+   server could not give go into failed. */
+- (NSString *)fetch:(NSArray *)ids of:(NSString *)sid url:(NSString *)url size:(CGSize)size fresh:(NSSet *)fresh old:(NSMutableArray *)old
+	     failed:(NSMutableSet *)failed added:(NSUInteger *)added cursor:(NSString **)cursor
 {
 	NSFileManager *fm = [NSFileManager defaultManager];
-	NSString *dir = [[self cacheOf:sid] stringByAppendingPathComponent:sizeName(size)];
+	NSString *name = sizeName(size), *dir = [[self cacheOf:sid] stringByAppendingPathComponent:name];
+	NSSet *here = [self names:sid size:name];
 
 	[fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
 	for (NSString *i in ids) {
+		if ([here containsObject:i])
+			continue;
 		@autoreleasepool {
 			NSString *file = [dir stringByAppendingFormat:@"/%@.jpg", i], *why = nil;
 			NSInteger code = 0;
-			if ([fm fileExistsAtPath:file])
-				continue;
+			if (_overflow || ![self isLive:sid])
+				return nil;
 			if ([[fm attributesOfFileSystemForPath:_folder error:NULL][NSFileSystemFreeSize] unsignedLongLongValue] < KEEP_FREE)
 				return @"the iPad is nearly full";
 			NSString *q = [NSString stringWithFormat:@"asset=%@&width=%d&height=%d", i, (int)size.width, (int)size.height];
 			NSData *d = [self get:endpoint(url, @"proxy.php", q) code:&code error:&why];
-			if (d && isImage(d) && [d writeToFile:file atomically:YES]) {
-				if (++*added == 1 || *added % 10 == 0)
-					[self changed];
+			if (!d && !code) {      /* the network went away: the rest can wait */
+				[failed addObject:i];
+				return why;
+			}
+			if (cursor && [fresh containsObject:i])
+				*cursor = i;
+			if (!d || !isImage(d)) {
+				[failed addObject:i];
 				continue;
 			}
-			[failed addObject:i];
-			if (!code)      /* the network went away: the rest can wait */
-				return why;
+			if (cursor && [fresh containsObject:i] && old.count) {
+				_left += [self delete:old[0] of:sid];
+				[old removeObjectAtIndex:0];
+			}
+			if (d.length > _left + _room * 0.03) {  /* larger than thought: plan again */
+				_overflow = YES;
+				return nil;
+			}
+			if (![d writeToFile:file atomically:YES]) {
+				[failed addObject:i];
+				continue;
+			}
+			_left -= d.length;
+			@synchronized (_names) { [_names[[sid stringByAppendingFormat:@"/%@", name]] addObject:i]; }
+			if (++*added == 1 || *added % 10 == 0)
+				[self changed];
 		}
 	}
 	return nil;
 }
 
-- (void)note:(NSString *)sid state:(NSDictionary *)st
+/* changes some of what is kept about a source; nil values are taken out */
+- (void)note:(NSString *)sid set:(void (^)(NSMutableDictionary *st))change
 {
 	@synchronized (_state) {
+		NSMutableDictionary *st = [_state[sid] mutableCopy] ?: [NSMutableDictionary new];
+		change(st);
 		_state[sid] = st;
 		[self write:_state to:@"state.json"];
 	}
@@ -516,60 +944,110 @@ static BOOL isImage(NSData *d)
 			*error = @"no photo list there";
 	}
 	if (ids && !ids.count)
-		*error = @"the server lists no photos";
+		*error = EMPTY;
 	return ids.count ? ids : nil;
 }
 
-/* All photos of all sources for both orientations: first the one in use, so that
-   every album can be shown soon, then the other, so that a turn needs no server. */
-- (BOOL)syncSources:(NSArray *)todo size:(CGSize)size
+/* All photos of all sources, or as many as fit, for both orientations: first the
+   one in use, so that every album can be shown soon, then the other, so that a
+   turn needs no server. */
+- (BOOL)syncSources:(NSArray *)todo size:(CGSize)size limit:(double)limit
 {
 	NSMutableDictionary *lists = [NSMutableDictionary new], *errors = [NSMutableDictionary new], *failed = [NSMutableDictionary new];
 	CGSize sizes[2] = {size, CGSizeMake(size.height, size.width)};
 	NSUInteger added[todo.count + 1];
 	BOOL ok = YES;
 
-	for (int turn = 0; turn < 2; turn++)
-		for (NSUInteger n = 0; n < todo.count; n++)
-			@autoreleasepool {
-				NSString *sid = todo[n][0], *url = todo[n][1], *error = nil;
-				NSMutableDictionary *st;
-				@synchronized (_state) { st = [_state[sid] mutableCopy] ?: [NSMutableDictionary new]; }
-				if (!turn) {
-					added[n] = 0;
-					failed[sid] = [NSMutableSet new];
-					NSArray *ids = [self listOf:url error:&error];
-					if (ids) {
-						error = nil;
-						lists[sid] = ids;
-						[self deleteGone:[NSSet setWithArray:ids] state:st cache:[self cacheOf:sid]];
-						[st removeObjectForKey:@"error"];
-						st[@"listed"] = @(ids.count);
-						st[@"lastOK"] = @((long)time(NULL));
-						[self note:sid state:st];
-					}
-				}
-				if (lists[sid] && !errors[sid])
-					error = [self fetch:lists[sid] of:sid url:url size:sizes[turn] failed:failed[sid] added:&added[n]];
-				if (error)
-					errors[sid] = error;
-				if (!turn && !errors[sid])
-					continue;
-				NSUInteger bad = [failed[sid] count];
-				if (!(error = errors[sid]) && bad)
-					error = [NSString stringWithFormat:@"%lu photos failed, will retry", (unsigned long)bad];
-				if (error) {
-					ok = NO;
-					st[@"error"] = error;
-				} else {        /* iOS 9: no nil through [] */
-					[st removeObjectForKey:@"error"];
-				}
-				[self note:sid state:st];
-				if (turn)
-					[self log:[NSString stringWithFormat:@"%@: %lu listed, %lu added%@%@", [NSURL URLWithString:url].host,
-						   (unsigned long)[lists[sid] count], (unsigned long)added[n], error ? @", " : @"", error ?: @""]];
+	for (NSUInteger n = 0; n < todo.count; n++)
+		@autoreleasepool {
+			NSString *sid = todo[n][0], *error = nil;
+			NSArray *ids = [self listOf:todo[n][1] error:&error];
+			added[n] = 0;
+			failed[sid] = [NSMutableSet new];
+			[self answered:ids || [error isEqual:EMPTY] source:sid];
+			if (!ids) {
+				errors[sid] = error ?: @"no answer";
+				continue;
 			}
+			lists[sid] = ids;
+			[self note:sid set:^(NSMutableDictionary *st) {
+				[self deleteGone:[NSSet setWithArray:ids] of:sid state:st];
+				[st removeObjectForKey:@"error"];
+				st[@"listed"] = @(ids.count);
+				st[@"lastOK"] = @((long)time(NULL));
+			}];
+		}
+	for (int round = 0; round < 3; round++) {
+		NSMutableDictionary *next = [NSMutableDictionary new], *fresh = [NSMutableDictionary new], *old = [NSMutableDictionary new];
+		[self plan:todo limit:limit];
+		for (NSArray *t in todo) {
+			fresh[t[0]] = [NSMutableSet new];
+			old[t[0]] = [NSMutableArray new];
+			next[t[0]] = [self choose:lists[t[0]] of:t[0] fresh:fresh[t[0]] old:old[t[0]]];
+		}
+		[self changed];
+		for (int turn = 0; turn < 2; turn++)
+			for (NSUInteger n = 0; n < todo.count; n++)
+				@autoreleasepool {
+					NSString *sid = todo[n][0], *cursor = nil;
+					if (!lists[sid] || errors[sid])
+						continue;
+					NSString *error = [self fetch:next[sid] of:sid url:todo[n][1] size:sizes[turn] fresh:fresh[sid] old:old[sid]
+							       failed:failed[sid] added:&added[n] cursor:turn ? NULL : &cursor];
+					if (error)
+						errors[sid] = error;
+					if (cursor)
+						[self note:sid set:^(NSMutableDictionary *st) {
+							if (st[@"quota"])
+								st[@"cursor"] = cursor;
+						}];
+				}
+		if (!_overflow && !(_guessed && self.streaming))      /* sizes are known now: plan again */
+			break;
+	}
+	for (NSUInteger n = 0; n < todo.count; n++) {
+		NSString *sid = todo[n][0], *error = errors[sid];
+		NSUInteger bad = [failed[sid] count];
+		if (!error && bad)
+			error = [NSString stringWithFormat:@"%lu photos failed, will retry", (unsigned long)bad];
+		if (error)
+			ok = NO;
+		[self note:sid set:^(NSMutableDictionary *st) {
+			if (error)
+				st[@"error"] = error;
+			else            /* iOS 9: no nil through [] */
+				[st removeObjectForKey:@"error"];
+		}];
+		NSString *line = [NSString stringWithFormat:@"%@: %lu listed, %lu added%@%@", [NSURL URLWithString:todo[n][1]].host,
+				  (unsigned long)[lists[sid] count], (unsigned long)added[n], error ? @", " : @"", error ?: @""];
+		if (!error || ![_lastLog[sid] isEqual:line])    /* a server away for days: once is enough */
+			[self log:line];
+		_lastLog[sid] = line;
+	}
+	[self measure];
 	return ok;
+}
+
+/* after a sync: what is used now, and which photos were shown */
+- (void)measure
+{
+	double used = 0;
+	for (NSString *sid in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:[self path:@"cache"] error:NULL]) {
+		NSUInteger files = 0;
+		for (NSString *n in [self sizesOf:sid])
+			files += [self countOf:sid size:n];
+		used += files * [self averageOf:sid];
+	}
+	@synchronized (_state) {
+		_used = used;
+		if (!_seenChanged)
+			return;
+		_seenChanged = NO;
+		NSMutableDictionary *d = [NSMutableDictionary new];
+		for (NSString *sid in _seen)
+			d[sid] = _seen[sid].allObjects;
+		[self write:d to:@"seen.json"];
+	}
 }
 
 - (void)syncForSize:(CGSize)size done:(void (^)(BOOL))done
@@ -577,6 +1055,8 @@ static BOOL isImage(NSData *d)
 	if (_syncing)
 		return;
 	_syncing = YES;
+	[self updateLive];
+	double limit = _limitMB * 1048576;
 	NSMutableArray *todo = [NSMutableArray new];
 	NSMutableSet *known = [NSMutableSet new];
 	for (Source *s in _sources) {
@@ -590,12 +1070,16 @@ static BOOL isImage(NSData *d)
 		for (NSString *sid in [fm contentsOfDirectoryAtPath:[self path:@"cache"] error:NULL])
 			if (![known containsObject:sid])
 				[fm removeItemAtPath:[self cacheOf:sid] error:NULL];
+		[self forget:nil];      /* look at the disk again, once in a while */
 		@synchronized (self->_state) {
+			for (NSString *sid in self->_seen.allKeys)
+				if (![known containsObject:sid])
+					[self->_seen removeObjectForKey:sid];
 			for (NSString *sid in self->_state.allKeys)
 				if (![known containsObject:sid])
 					[self->_state removeObjectForKey:sid];
 		}
-		BOOL ok = [self syncSources:todo size:size];
+		BOOL ok = [self syncSources:todo size:size limit:limit];
 		dispatch_async(dispatch_get_main_queue(), ^{
 			self->_syncing = NO;
 			[[NSNotificationCenter defaultCenter] postNotificationName:StoreChanged object:self];

@@ -1,0 +1,105 @@
+# What the app does
+
+The behaviour below is meant to be the same on every system the app runs on.
+What depends on the system is marked **iOS** (today the only one).
+
+## Photo sources
+
+*Settings > Photo sources.* A source is the address of an
+[immich-slideshow](https://github.com/damarte/immich-slideshow-old-devices)
+server, as you would open it in a browser, with options such as `?album_id=...`.
+Any number of them.
+
+- Adding one, changing its address or switching it on downloads it at once. The
+  list shows how far it is.
+- Tap one to rename, change or delete it, or to **switch it off and remove its
+  photos** from this device.
+- One that is off is neither shown nor checked. Its photos stay until removed.
+
+## Albums and mixes
+
+*Settings > Album to show* is the default, also after a restart: **All albums**,
+one source, or a **mix**, a saved combination of sources under a name. The (i)
+next to a mix changes or deletes it.
+
+Tap the photo, then **Albums**, to show another one for now: until you pick
+again or the frame restarts. If the default is switched off or deleted, all
+albums are shown.
+
+## New and removed photos
+
+*Settings > New photos.* The app asks each server for its list (every 15 minutes
+unless changed) and downloads what is missing, one photo at a time, already cut
+to the screen. Each is saved for portrait and landscape, so turning the device
+needs no server. After an error it tries again in 2 minutes.
+
+A photo that is no longer listed is deleted after 3 checks in a row, or 24 when
+more than half would go: a server that fails to read one album sends a shorter
+list, not an error.
+
+## Storage limit and streaming ahead
+
+*Settings > Storage.* **Automatic** uses the free space but leaves 2 GB. A limit
+in GB can be set instead; the 2 GB stay free in any case. A photo takes roughly
+0.3 MB for both orientations, so 1 GB holds about 3,500.
+
+When all albums fit, they are saved whole. When they do not, the frame **streams
+ahead** by itself and Settings says so:
+
+- Every album that is on gets an equal share. Small ones that need less are
+  saved whole and leave the rest to the others.
+- Photos not shown yet come first. Those that were shown make room for the next
+  ones, at every check and as soon as a quarter of an album's share was shown.
+- A photo is deleted only when its replacement has arrived. Without a server
+  nothing is deleted: the saved ones play, then start over.
+- In time every photo of the album comes by.
+
+To have whole albums again, raise the limit or remove the photos of a source.
+Streaming ends by itself when everything fits. Photos of sources that are off
+count towards the limit too.
+
+A limit can be passed by about 5% for a while. New limits take effect 3 seconds
+after the last tap, so passing 1 GB on the way to 10 deletes nothing.
+
+## Server offline
+
+When a server has not answered for 15 minutes, a thin red line at the top says
+**Server offline**, with the names if others still work. The app looks every 5
+minutes, however long the interval for new photos is. The photos keep playing.
+
+*Settings > New photos > Show "Server offline"* turns it off for good, for a
+frame that lives where the server cannot be reached. `offlineMinutes` in
+`config.json` changes the 15 minutes.
+
+## Slideshow
+
+*Settings > Slideshow:* time per photo, crossfade, shuffle. Without shuffle the
+photos come in a fixed order.
+
+## Dark at night
+
+Blacks the screen between two times. A tap wakes it for two minutes.
+
+**iOS:** Auto-Brightness keeps working; the app never changes the brightness
+while it is on. With it off, the backlight goes to its lowest at night.
+
+## Staying on screen
+
+The app comes back after a crash, a hang or a restart.
+
+**iOS:** a background job, `immichframe-keeper`, opens it when it is gone (about
+5 seconds), restarts it after 60 seconds without a sign of life, and brings it
+back 5 minutes after Home. *Stay away for 30 minutes* in Settings, before
+pressing Home, gives you longer.
+
+## Files
+
+**iOS:** in `/var/mobile/Library/ImmichFrame/`
+
+| | |
+|---|---|
+| `config.json` | everything in Settings |
+| `state.json` | per source: last check, error, share, place in the album |
+| `seen.json` | photos already shown, while streaming ahead |
+| `cache/<source>/<width>x<height>/<photo>.jpg` | the photos |
+| `app.log` | checks and errors |
