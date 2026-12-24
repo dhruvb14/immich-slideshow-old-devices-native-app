@@ -3,7 +3,9 @@
 #import "Store.h"
 #import "Settings.h"
 
+#ifndef DATA            /* test/screens.sh has its own */
 #define DATA @"/var/mobile/Library/ImmichFrame"
+#endif
 
 NSData *UIImagePNGRepresentation(UIImage *image);
 @interface UIView (Snapshot)
@@ -63,7 +65,13 @@ static UIImage *trimmed(UIImage *raw)
 }
 
 - (BOOL)prefersStatusBarHidden { return YES; }
-- (NSUInteger)supportedInterfaceOrientations { return UIInterfaceOrientationMaskAll; }
+- (NSUInteger)supportedInterfaceOrientations
+{
+#ifdef SCREENS
+	return getenv("LANDSCAPE") ? 1 << 3 : 1 << 1;
+#endif
+	return UIInterfaceOrientationMaskAll;
+}
 
 - (UIImageView *)photoView
 {
@@ -502,7 +510,7 @@ static UIImage *trimmed(UIImage *raw)
 }
 
 /* For looking at the frame from a computer: `echo screen > snapshot-request`
-   (or `settings`, `storage`, `mix`, `albums`) in DATA; the picture appears as snapshot.png. */
+   (or `bar`, `settings`, `storage`, `mix`, `albums`) in DATA; the picture appears as snapshot.png. */
 - (void)snapshotIfAsked
 {
 	NSString *req = DATA @"/snapshot-request";
@@ -514,6 +522,8 @@ static UIImage *trimmed(UIImage *raw)
 		[[UIDevice currentDevice] setValue:@([what hasPrefix:@"landscape"] ? 3 : 1) forKey:@"orientation"];
 		return;
 	}
+	if ([what hasPrefix:@"bar"] && _bar.hidden)
+		return [self tapped];
 	BOOL albums = [what hasPrefix:@"albums"], mix = [what hasPrefix:@"mix"], storage = [what hasPrefix:@"storage"], sheet = albums || mix || storage || [what hasPrefix:@"settings"];
 	if (sheet && !self.presentedViewController) {
 		if (albums)

@@ -519,6 +519,9 @@ static NSArray *after(NSString *cursor, NSArray *ids)
 		char when[32];
 		time_t t = [st[@"lastOK"] longValue];
 		strftime(when, sizeof when, "%b %e, %H:%M", localtime(&t));
+#ifdef SCREENS
+		strcpy(when, "Jan 1, 12:00");  /* pictures must not change with the clock */
+#endif
 		return [r stringByAppendingFormat:@" \u00b7 checked %s", when];
 	}
 	return [r stringByAppendingString:@" \u00b7 not checked yet"];
@@ -1056,7 +1059,7 @@ static BOOL isImage(NSData *d)
 		return;
 	_syncing = YES;
 	[self updateLive];
-	double limit = _limitMB * 1048576;
+	double limit = _limitMB * 1e6;
 	NSMutableArray *todo = [NSMutableArray new];
 	NSMutableSet *known = [NSMutableSet new];
 	for (Source *s in _sources) {

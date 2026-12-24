@@ -1,0 +1,72 @@
+#!/bin/bash
+# Runs the app in an iOS 18 simulator against the fake server, takes a picture of
+# every screen and compares it with test/screenshots/ios.
+#   test/screens.sh            compare; pictures and differences go to build/screens
+#   test/screens.sh update     accept the new pictures
+# Needs Xcode.  Catches changes in layout, not what only iOS 9 does.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [ -z "${DEVELOPER_DIR:-}" ]; then
+	DEVELOPER_DIR=$(xcode-select -p)
+	[ "$DEVELOPER_DIR" != /Library/Developer/CommandLineTools ] || DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+fi
+export DEVELOPER_DIR
+WANT=test/screenshots/ios OUT=$PWD/build/screens APP=build/sim/ImmichFrame.app D=$PWD/build/sim/data
+rm -rf "$OUT" build/sim; mkdir -p "$OUT" "$APP" "$D"
+
+ARCH=$(uname -m)
+xcrun -sdk iphonesimulator clang -target "$ARCH-apple-ios15.0-simulator" -fobjc-arc -fblocks -Os -w -Isrc -DSCREENS -DDATA="@\"$D\"" \
+	src/*.m -framework Foundation -framework UIKit -framework CoreGraphics -o $APP/ImmichFrame
+cp pkg/Info.plist pkg/icon.png pkg/icon@2x.png $APP/
+codesign -s - $APP
+clang -fobjc-arc -w test/shotdiff.m -framework Foundation -framework CoreGraphics -framework ImageIO -o build/sim/shotdiff
+
+RT=$(xcrun simctl list runtimes | sed -n 's/.*\(com.apple.CoreSimulator.SimRuntime.iOS-18-[0-9]*\).*/\1/p' | tail -1)
+[ -n "$RT" ] || { echo "no iOS 18 simulator installed" >&2; exit 2; }
+SIM=$(xcrun simctl create immichframe-test com.apple.CoreSimulator.SimDeviceType.iPad-9th-generation "$RT")
+python3 test/server.py 900 > build/sim/port 2>/dev/null & SRV=$!
+trap 'kill $SRV 2>/dev/null; xcrun simctl shutdown $SIM; xcrun simctl delete $SIM' EXIT
+xcrun simctl bootstatus "$SIM" -b >/dev/null
+P=$(cat build/sim/port); curl -sf "http://127.0.0.1:$P/set?pictures=1" >/dev/null
+xcrun simctl install "$SIM" $APP
+
+U="http://127.0.0.1:$P/frame/?album_id=a1"
+config() {      # config NAME-OF-DEFAULT EXTRA
+	cat > "$D/config.json" <<-J
+	{"sources": [{"id": "A", "name": "Dogs", "url": "$U&n=6"}, {"id": "B", "name": "Humans", "url": "$U&n=4"}],
+	 "mixes": [{"id": "M", "name": "Everyone", "sources": ["A", "B"]}],
+	 "show": "$1", "shuffle": 0, "seconds": 3600, "fade": 0, "limitMB": 5000 $2}
+	J
+}
+start() { xcrun simctl terminate "$SIM" org.immichframe.app 2>/dev/null || true; xcrun simctl launch "$SIM" org.immichframe.app >/dev/null; }
+shot() {        # shot PANEL FILE
+	rm -f "$D/snapshot.png"; echo "$1" > "$D/snapshot-request"
+	for _ in $(seq 60); do [ -s "$D/snapshot.png" ] && break; sleep 0.5; done
+	mv "$D/snapshot.png" "$OUT/$2.png" || { echo "no picture of $2" >&2; cat "$D/app.log"; exit 2; }
+}
+files() { find "$D/cache" -name '*.jpg' 2>/dev/null | wc -l; }
+
+config all ''; start
+for _ in $(seq 120); do [ "$(files)" -ge 20 ] && break; sleep 0.5; done
+start; sleep 3
+shot screen photo; shot bar bar; shot settings settings; shot storage storage; shot mix mix; shot albums albums
+SIMCTL_CHILD_LANDSCAPE=1 start; sleep 3
+SIMCTL_CHILD_LANDSCAPE=1 shot screen photo-landscape; shot settings settings-landscape
+curl -sf "http://127.0.0.1:$P/set?down=1" >/dev/null
+config A ', "offlineMinutes": 0'; start; sleep 7
+shot screen offline
+curl -sf "http://127.0.0.1:$P/set?down=0" >/dev/null
+config A ', "offlineMinutes": 0'; sed -i '' 's/"limitMB": 5000/"limitMB": 0.2/' "$D/config.json"; start; sleep 7
+shot settings streaming
+
+if [ "${1:-}" = update ]; then mkdir -p $WANT; rm -f $WANT/*.png; cp "$OUT"/*.png $WANT/; echo "updated $WANT"; exit; fi
+bad=0
+for f in "$OUT"/*.png $WANT/*.png; do basename "$f"; done | sort -u > build/sim/names
+while read -r f; do
+	printf '%-26s ' "$f"
+	if [ ! -f "$WANT/$f" ]; then echo "new"; bad=1
+	elif [ ! -f "$OUT/$f" ]; then echo "missing"; bad=1
+	else build/sim/shotdiff "$WANT/$f" "$OUT/$f" "$OUT/${f%.png}.diff.png" || bad=1; fi
+done < build/sim/names
+[ $bad = 0 ] || echo "The screens changed. Meant to? test/screens.sh update, and commit."
+exit $bad

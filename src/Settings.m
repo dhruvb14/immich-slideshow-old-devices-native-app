@@ -151,7 +151,7 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 	case T_SECONDS: return [NSString stringWithFormat:@"%.0f seconds", _store.seconds];
 	case T_FADE:    return [NSString stringWithFormat:@"%.1f seconds", _store.fade];
 	case T_SYNC:    return [NSString stringWithFormat:@"every %d minutes", _store.syncMinutes];
-	case T_LIMIT:   return _store.limitMB ? [NSString stringWithFormat:@"%.0f GB", ceil(_store.limitMB / 1024)] : @"automatic";
+	case T_LIMIT:   return _store.limitMB ? [NSString stringWithFormat:@"%.0f GB", ceil(_store.limitMB / 1000)] : @"automatic";
 	case T_FROM:    return hhmm(_store.nightStart);
 	case T_TO:      return hhmm(_store.nightEnd);
 	}
@@ -165,7 +165,7 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 	case T_FADE:    _store.fade = s.value; break;
 	case T_SYNC:    _store.syncMinutes = s.value; break;
 	case T_LIMIT:
-		_store.limitMB = s.value * 1024;
+		_store.limitMB = s.value * 1000;
 		/* once it stays put: 1 GB on the way to 10 must not delete anything */
 		[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(limitSet) object:nil];
 		[self performSelector:@selector(limitSet) withObject:nil afterDelay:3];
@@ -312,7 +312,7 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 	}
 	case STORAGE:
 		if (r == 0)
-			return [self cell:@"Limit for saved photos" step:T_LIMIT value:ceil(_store.limitMB / 1024) from:0 to:1000 by:1];
+			return [self cell:@"Limit for saved photos" step:T_LIMIT value:ceil(_store.limitMB / 1000) from:0 to:1000 by:1];
 		return [self cell:_store.streaming ? @"Streaming ahead" : @"Whole albums saved" detail:_store.storageText toggle:0 on:NO];
 	case SLIDESHOW:
 		if (r == 0)

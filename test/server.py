@@ -1,9 +1,22 @@
 """A fake immich-slideshow server; test.m steers it through GET /set?key=value."""
-import sys, json, threading
+import sys, json, threading, zlib, struct
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 S = dict(n="5", manifest="1", down="0", bad="", trunc="")
 JPEG = b"\xff\xd8" + b"x" * 5000 + b"\xff\xd9"
+def picture(asset, w, h):
+    """A photo for test/screens.sh: a gradient in a colour of its own, on black like the real server's."""
+    n = int(asset[-3:]); c = [(200, 90, 40), (40, 140, 90), (60, 90, 190), (170, 60, 130)][n % 4]
+    pw, ph = (w, w * 9 // 16) if n % 2 else (h * 3 // 4, h)
+    if pw > w: pw, ph = w, w * 4 // 3
+    x0, y0 = (w - pw) // 2, (h - ph) // 2
+    rows = []
+    for y in range(h):
+        if not y0 <= y < y0 + ph: rows.append(bytes(1 + 3 * w)); continue
+        line = b"".join(bytes(v * (pw + x) // (2 * pw) * (ph + y - y0) // (2 * ph) for v in c) for x in range(pw))
+        rows.append(b"\0" + bytes(3 * x0) + line + bytes(3 * (w - pw - x0)))
+    chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"".join(rows), 1)) + chunk(b"IEND", b"")
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def out(self, code, body, t="text/html"):
@@ -20,11 +33,12 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/frame/": return self.out(200, ("<html>initSlideshow({\n photos: %s,\n duration: 5 })" % photos).encode())
         if u.path == "/frame/proxy.php":
             if "asset" not in q: return self.out(400, b"Missing asset")
+            if S.get("pictures"): return self.out(200, picture(q["asset"], int(q["width"]), int(q["height"])), "image/png")
             assert (q["width"], q["height"]) in (("1024", "768"), ("768", "1024"))
             if q["asset"] == S["bad"]: return self.out(500, b"no")
             return self.out(200, JPEG[:3000] if q["asset"] == S["trunc"] else JPEG, "image/jpeg")
         self.out(404, b"File not found.")
 srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
 print(srv.server_port, flush=True)
-threading.Timer(60, lambda: srv.shutdown()).start()
+threading.Timer(int(sys.argv[1]) if len(sys.argv) > 1 else 60, lambda: srv.shutdown()).start()
 srv.serve_forever()

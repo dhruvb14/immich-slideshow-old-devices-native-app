@@ -105,12 +105,12 @@ int main(int c, char **v) { @autoreleasepool {
 	[s removeSource:y];
 	OK(!s.mixes.count && [s.showing isEqual:ShowAll] && count(s) == 6, "an empty mix goes, all albums instead");
 	(void)z;
-	/* streaming ahead: a fake photo is 5004 bytes, so 0.1 MB holds 10 in both orientations */
+	/* streaming ahead: a fake photo is 5004 bytes, so 0.101 MB holds 10 in both orientations */
 	NSString *base = [NSString stringWithFormat:@"http://127.0.0.1:%@/frame/?album_id=a1", port];
 	[s.sources removeAllObjects];
 	s.showDefault = ShowAll;
 	Source *big = [s addSourceNamed:@"Big" url:[base stringByAppendingString:@"&n=40"]];
-	s.limitMB = 0.1;
+	s.limitMB = 0.101;
 	OK(check(s) && count(s) == 10 && [s photosForSize:T].count == 10 && s.streaming, "40 photos, room for 10: streams ahead (%s)", [s statusOf:big].UTF8String);
 	OK(s.streamingText.length && [s.storageText rangeOfString:@"0 MB"].length, "and says so (%s)", s.storageText.UTF8String);
 	NSArray *before = [s photosForSize:L];
@@ -130,7 +130,7 @@ int main(int c, char **v) { @autoreleasepool {
 	set(@"down=1");
 	OK(!check(s) && count(s) == 10 && there([s photosForSize:L][9]), "server down, all shown: they start over, none is deleted");
 	[s save]; s = [[Store alloc] initWithFolder:dir]; big = s.sources[0];
-	OK(count(s) == 10 && s.streaming && s.limitMB == 0.1, "the same after a restart");
+	OK(count(s) == 10 && s.streaming && s.limitMB == 0.101, "the same after a restart");
 	OK(!s.offlineText, "15 minutes offline before the banner");
 	check(s); s.offlineMinutes = 0;
 	OK([s.offlineText isEqual:@"Server offline"], "then the banner");
@@ -155,7 +155,7 @@ int main(int c, char **v) { @autoreleasepool {
 	OK(check(s) && !there([dir stringByAppendingFormat:@"/cache/%@", two.sid]) && [[s statusOf:two] isEqual:@"Off"] && count(s) == 10, "purged: off, photos gone, the room goes to the rest");
 	s.limitMB = 0;
 	OK(check(s) && count(s) == 40 && !s.streaming && !s.streamingText, "limit raised: the whole album");
-	s.limitMB = 0.05;
+	s.limitMB = 0.051;
 	OK(check(s) && count(s) == 5 && s.streaming, "limit lowered: cut to it");
 	big.enabled = NO;
 	OK([[s statusOf:big] isEqual:@"Off \u00b7 5 photos kept"], "off: its photos are kept");

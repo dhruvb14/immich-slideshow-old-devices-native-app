@@ -131,6 +131,10 @@ servers in. It is used only when the iPad has no settings yet, and git ignores i
 
 Run `./build.sh` and this again to update; settings and photos stay.
 
+No Apple developer account is needed, and nothing expires after 7 days: `ldid` on
+the iPad signs the app locally, which only a jailbroken iPad accepts. So the app
+needs the jailbreak to stay active, which is what [step 2](#2-make-the-jailbreak-permanent) is for.
+
 ### Uninstall
 
 ```bash
