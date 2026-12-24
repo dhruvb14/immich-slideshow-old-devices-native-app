@@ -1,0 +1,4 @@
+{"sources": [
+  {"name": "Family", "url": "https://photos.example.com/"},
+  {"name": "Trips",  "url": "https://slideshow.example.com/?album_id=YOUR_ALBUM_ID"}
+]}

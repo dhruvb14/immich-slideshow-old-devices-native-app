@@ -1,0 +1,455 @@
+#import "UIKitMini.h"
+#import "Store.h"
+#import "Settings.h"
+
+#define DATA @"/var/mobile/Library/ImmichFrame"
+
+NSData *UIImagePNGRepresentation(UIImage *image);
+@interface UIView (Snapshot)
+- (BOOL)drawViewHierarchyInRect:(CGRect)r afterScreenUpdates:(BOOL)u;
+@end
+
+@interface FrameController : UIViewController
+- (instancetype)initWithStore:(Store *)store;
+- (void)start;
+- (void)stop;
+@end
+
+@implementation FrameController {
+	Store *_store;
+	UIImageView *_front, *_back;
+	UIView *_dark, *_bar;
+	UILabel *_message, *_info;
+	UIButton *_pauseButton;
+	NSMutableArray<NSString *> *_queue;     /* still to show in this round */
+	NSMutableArray<NSString *> *_shown;     /* for going back */
+	NSTimer *_tick, *_next;
+	NSDate *_nextSync, *_awakeUntil, *_barUntil, *_settingsUntil;
+	CGSize _size;
+	BOOL _paused, _loading, _asleep, _running;
+	dispatch_queue_t _decode;
+}
+
+- (instancetype)initWithStore:(Store *)store
+{
+	if ((self = [super init])) {
+		_store = store;
+		_queue = [NSMutableArray new];
+		_shown = [NSMutableArray new];
+		_decode = dispatch_queue_create("decode", DISPATCH_QUEUE_SERIAL);
+	}
+	return self;
+}
+
+- (BOOL)prefersStatusBarHidden { return YES; }
+- (NSUInteger)supportedInterfaceOrientations { return UIInterfaceOrientationMaskAll; }
+
+- (UIImageView *)photoView
+{
+	UIImageView *v = [[UIImageView alloc] initWithFrame:self.view.bounds];
+	v.autoresizingMask = UIFlexWidth | UIFlexHeight;
+	v.contentMode = UIViewContentModeScaleAspectFit;
+	[self.view addSubview:v];
+	return v;
+}
+
+- (UIButton *)button:(NSString *)title action:(SEL)action at:(int)i
+{
+	UIButton *b = [UIButton buttonWithType:0];
+	b.frame = CGRectMake(20 + i * 130, 10, 120, 50);
+	[b setTitle:title forState:UIControlStateNormal];
+	[b setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+	b.titleLabel.font = [UIFont systemFontOfSize:22];
+	[b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+	[_bar addSubview:b];
+	return b;
+}
+
+- (void)viewDidLoad
+{
+	[super viewDidLoad];
+	UIView *v = self.view;
+	CGRect r = v.bounds;
+
+	v.backgroundColor = [UIColor blackColor];
+	_back = [self photoView];
+	_front = [self photoView];
+	_message = [[UILabel alloc] initWithFrame:r];
+	_message.autoresizingMask = UIFlexWidth | UIFlexHeight;
+	_message.textAlignment = UITextAlignmentCenter;
+	_message.numberOfLines = 0;
+	_message.textColor = [UIColor grayColor];
+	_message.font = [UIFont systemFontOfSize:24];
+	[v addSubview:_message];
+
+	_bar = [[UIView alloc] initWithFrame:CGRectMake(0, r.size.height - 70, r.size.width, 70)];
+	_bar.autoresizingMask = UIFlexWidth | UIFlexTop;
+	_bar.backgroundColor = [UIColor colorWithWhite:0 alpha:0.65];
+	_bar.hidden = YES;
+	[self button:@"Previous" action:@selector(previous) at:0];
+	_pauseButton = [self button:@"Pause" action:@selector(togglePause) at:1];
+	[self button:@"Next" action:@selector(next) at:2];
+	[self button:@"Settings" action:@selector(openSettings) at:3];
+	_info = [[UILabel alloc] initWithFrame:CGRectMake(560, 10, r.size.width - 580, 50)];
+	_info.autoresizingMask = UIFlexWidth;
+	_info.textColor = [UIColor whiteColor];
+	_info.font = [UIFont systemFontOfSize:15];
+	_info.numberOfLines = 2;
+	[_bar addSubview:_info];
+	[v addSubview:_bar];
+
+	_dark = [[UIView alloc] initWithFrame:r];
+	_dark.autoresizingMask = UIFlexWidth | UIFlexHeight;
+	_dark.backgroundColor = [UIColor blackColor];
+	_dark.hidden = YES;
+	_dark.userInteractionEnabled = NO;
+	[v addSubview:_dark];
+
+	[v addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(tapped)]];
+	UISwipeGestureRecognizer *s = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(next)];
+	s.direction = UISwipeLeft;
+	[v addGestureRecognizer:s];
+	s = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(previous)];
+	s.direction = UISwipeRight;
+	[v addGestureRecognizer:s];
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(storeChanged) name:StoreChanged object:_store];
+}
+
+- (void)viewDidLayoutSubviews
+{
+	CGSize s = self.view.bounds.size;
+	if (CGSizeEqualToSize(s, _size))
+		return;
+	_size = s;
+	[_queue removeAllObjects];
+	[_shown removeAllObjects];
+	_nextSync = nil;        /* photos cut for this orientation */
+	if (_running)
+		[self show:0];
+}
+
+#pragma mark running
+
+- (void)start
+{
+	if (_running)
+		return;
+	_running = YES;
+	_nextSync = nil;
+	[_tick invalidate];
+	_tick = [NSTimer scheduledTimerWithTimeInterval:5 target:self selector:@selector(tick) userInfo:nil repeats:YES];
+	[self tick];
+	[self show:0];
+}
+
+- (void)stop
+{
+	_running = NO;
+	[_tick invalidate];
+	[_next invalidate];
+	_tick = _next = nil;
+	[self wake];
+}
+
+- (void)tick
+{
+	NSDate *now = [NSDate date];
+
+	/* on the main thread on purpose: a hung app stops beating */
+	[@"fg" writeToFile:DATA @"/heartbeat" atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+
+	if (_barUntil && [now compare:_barUntil] > 0)
+		[self hideBar];
+	if (_settingsUntil && [now compare:_settingsUntil] > 0) {
+		_settingsUntil = nil;
+		if (self.presentedViewController)
+			[self dismissViewControllerAnimated:YES completion:nil];
+	}
+	BOOL sleep = [_store isNightAt:now] && !(_awakeUntil && [now compare:_awakeUntil] < 0) && !self.presentedViewController;
+	if (sleep && !_asleep)
+		[self sleepNow];
+	else if (!sleep && _asleep)
+		[self wake];
+
+	/* the clock can jump at boot: never wait longer than one interval */
+	if (!_nextSync || [_nextSync timeIntervalSinceDate:now] <= 0 || [_nextSync timeIntervalSinceDate:now] > _store.syncMinutes * 60)
+		[self sync];
+	if (!_asleep && !_paused && !_loading && !_next.isValid)
+		[self show:0];
+	[self snapshotIfAsked];
+}
+
+- (void)sync
+{
+	if (_store.syncing || !_size.width)
+		return;
+	CGSize size = _size;
+	_nextSync = [NSDate dateWithTimeIntervalSinceNow:_store.syncMinutes * 60];
+	[_store syncForSize:size done:^(BOOL ok) {
+		if (!CGSizeEqualToSize(size, self->_size))
+			self->_nextSync = nil;
+		else if (!ok)
+			self->_nextSync = [NSDate dateWithTimeIntervalSinceNow:120];
+	}];
+	[self updateMessage];
+}
+
+- (void)storeChanged
+{
+	[self updateMessage];
+	if (_running && !_front.image && !_loading)
+		[self show:0];
+}
+
+- (void)sleepNow
+{
+	UIScreen *s = [UIScreen mainScreen];
+	_asleep = YES;
+	[_next invalidate];
+	/* kept on disk: a crash at night must not leave the day dark */
+	if (s.brightness > 0.02)
+		[[NSUserDefaults standardUserDefaults] setDouble:s.brightness forKey:@"dayBrightness"];
+	[[NSUserDefaults standardUserDefaults] synchronize];
+	s.brightness = 0;
+	[self hideBar];
+	_dark.hidden = NO;
+}
+
+- (void)wake
+{
+	double b = [[NSUserDefaults standardUserDefaults] doubleForKey:@"dayBrightness"];
+	if (b > 0) {
+		[UIScreen mainScreen].brightness = b;
+		[[NSUserDefaults standardUserDefaults] removeObjectForKey:@"dayBrightness"];
+		[[NSUserDefaults standardUserDefaults] synchronize];
+	}
+	_asleep = NO;
+	_dark.hidden = YES;
+}
+
+#pragma mark photos
+
+- (NSString *)takeNext
+{
+	if (!_queue.count) {
+		[_queue addObjectsFromArray:[_store photosForSize:_size]];
+		if (_store.shuffle)
+			for (NSUInteger i = _queue.count; i > 1; i--)
+				[_queue exchangeObjectAtIndex:i - 1 withObjectAtIndex:arc4random_uniform((unsigned)i)];
+		if (_queue.count > 1 && [_queue[0] isEqual:_shown.lastObject])
+			[_queue exchangeObjectAtIndex:0 withObjectAtIndex:_queue.count - 1];
+	}
+	NSString *p = _queue.firstObject;
+	if (p)
+		[_queue removeObjectAtIndex:0];
+	return p;
+}
+
+- (void)show:(int)back
+{
+	NSString *path = nil;
+
+	[_next invalidate];
+	if (_loading || _asleep || !_size.width)
+		return;
+	if (back) {
+		if (_shown.count < 2)
+			return [self schedule];
+		[_queue insertObject:_shown.lastObject atIndex:0];
+		[_shown removeLastObject];
+		path = _shown.lastObject;
+		[_shown removeLastObject];
+	} else {
+		path = [self takeNext];
+	}
+	if (!path)
+		return [self updateMessage];
+	_loading = YES;
+	dispatch_async(_decode, ^{
+		UIImage *ready = nil;
+		@autoreleasepool {
+			UIImage *raw = [UIImage imageWithContentsOfFile:path];
+			if (raw.size.width >= 1 && raw.size.height >= 1) {
+				/* decode here, not on the main thread in the crossfade */
+				UIGraphicsBeginImageContextWithOptions(raw.size, YES, 1);
+				[raw drawAtPoint:CGPointZero];
+				ready = UIGraphicsGetImageFromCurrentImageContext();
+				UIGraphicsEndImageContext();
+			} else if ([[NSFileManager defaultManager] fileExistsAtPath:path]) {
+				[[NSFileManager defaultManager] removeItemAtPath:path error:NULL];      /* damaged: fetched again */
+			}
+		}
+		dispatch_async(dispatch_get_main_queue(), ^{ [self display:ready path:path]; });
+	});
+}
+
+- (void)display:(UIImage *)image path:(NSString *)path
+{
+	_loading = NO;
+	if (!_running)
+		return;
+	if (!image) {           /* deleted meanwhile, or damaged: the next one, soon */
+		_next = [NSTimer scheduledTimerWithTimeInterval:0.5 target:self selector:@selector(advance) userInfo:nil repeats:NO];
+		return;
+	}
+	[_shown addObject:path];
+	if (_shown.count > 50)
+		[_shown removeObjectAtIndex:0];
+
+	UIImageView *new = _back, *old = _front;
+	new.image = image;
+	new.alpha = 0;
+	_front = new;
+	_back = old;
+	_loading = YES;
+	[UIView animateWithDuration:_store.fade animations:^{
+		new.alpha = 1;
+		old.alpha = 0;
+	} completion:^(BOOL done) {
+		old.image = nil;        /* one photo in memory between slides */
+		self->_loading = NO;
+		[self schedule];
+	}];
+	[self updateMessage];
+}
+
+- (void)schedule
+{
+	[_next invalidate];
+	if (_running && !_paused && !_asleep)
+		_next = [NSTimer scheduledTimerWithTimeInterval:_store.seconds target:self selector:@selector(advance) userInfo:nil repeats:NO];
+}
+
+- (void)advance { [self show:0]; }
+
+- (void)updateMessage
+{
+	NSUInteger on = 0;
+	for (Source *s in _store.sources)
+		on += s.enabled;
+	if (_front.image)
+		_message.text = nil;
+	else if (!on)
+		_message.text = @"No photo sources yet.\nTap the screen, then Settings, to add one.";
+	else if (_store.syncing)
+		_message.text = @"Getting photos\u2026";
+	else {
+		NSMutableString *m = [NSMutableString stringWithString:@"No photos yet, trying again soon.\n"];
+		for (Source *s in _store.sources)
+			if (s.enabled)
+				[m appendFormat:@"\n%@: %@", s.name, [_store statusOf:s]];
+		_message.text = m;
+	}
+}
+
+#pragma mark touch
+
+- (void)hideBar { _bar.hidden = YES; _barUntil = nil; }
+
+- (void)tapped
+{
+	if ([_store isNightAt:[NSDate date]])
+		_awakeUntil = [NSDate dateWithTimeIntervalSinceNow:120];
+	if (_asleep) {
+		[self wake];
+		[self show:0];
+	}
+	if (!_bar.hidden)
+		return [self hideBar];
+	_info.text = [NSString stringWithFormat:@"%lu photos on this iPad%@",
+		      (unsigned long)[_store photosForSize:_size].count, _store.syncing ? @"\nchecking for new ones\u2026" : @""];
+	_bar.hidden = NO;
+	_barUntil = [NSDate dateWithTimeIntervalSinceNow:10];
+}
+
+- (void)next { [self show:0]; }
+- (void)previous { [self show:1]; }
+
+- (void)togglePause
+{
+	_paused = !_paused;
+	[_pauseButton setTitle:_paused ? @"Play" : @"Pause" forState:UIControlStateNormal];
+	if (_paused)
+		[_next invalidate];
+	else
+		[self show:0];
+}
+
+- (void)openSettings
+{
+	if (self.presentedViewController)
+		return;
+	[self hideBar];
+	_settingsUntil = [NSDate dateWithTimeIntervalSinceNow:600];
+	SettingsController *s = [[SettingsController alloc] initWithStore:_store];
+	s.syncNow = ^{ [self sync]; };
+	s.closed = ^{
+		self->_settingsUntil = nil;
+		[self->_queue removeAllObjects];
+		self->_nextSync = nil;
+	};
+	UINavigationController *n = [[UINavigationController alloc] initWithRootViewController:s];
+	n.modalPresentationStyle = UIModalPresentationFormSheet;
+	[self presentViewController:n animated:YES completion:nil];
+}
+
+/* For looking at the frame from a computer: `echo screen > snapshot-request`
+   (or `settings`) in DATA; the picture appears as snapshot.png. */
+- (void)snapshotIfAsked
+{
+	NSString *req = DATA @"/snapshot-request";
+	NSString *what = [NSString stringWithContentsOfFile:req encoding:NSUTF8StringEncoding error:NULL];
+	if (!what)
+		return;
+	if ([what hasPrefix:@"settings"] && !self.presentedViewController) {
+		[self openSettings];
+		return;         /* taken at the next tick, when it is up */
+	}
+	[[NSFileManager defaultManager] removeItemAtPath:req error:NULL];
+	UIView *w = self.view.window;
+	UIGraphicsBeginImageContextWithOptions(w.bounds.size, YES, 1);
+	[w drawViewHierarchyInRect:w.bounds afterScreenUpdates:NO];
+	[UIImagePNGRepresentation(UIGraphicsGetImageFromCurrentImageContext()) writeToFile:DATA @"/snapshot.png" atomically:YES];
+	UIGraphicsEndImageContext();
+	if ([what hasPrefix:@"settings"])
+		[self dismissViewControllerAnimated:NO completion:nil];
+}
+@end
+
+@interface AppDelegate : UIResponder
+@property(strong) UIWindow *window;
+@end
+
+@implementation AppDelegate {
+	FrameController *_frame;
+}
+- (BOOL)application:(id)app didFinishLaunchingWithOptions:(NSDictionary *)options
+{
+	Store *store = [[Store alloc] initWithFolder:DATA];
+	[store log:@"started"];
+	_frame = [[FrameController alloc] initWithStore:store];
+	self.window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+	self.window.rootViewController = _frame;
+	[self.window makeKeyAndVisible];
+	[UIApplication sharedApplication].idleTimerDisabled = YES;
+	[_frame start];
+	return YES;
+}
+- (void)applicationDidEnterBackground:(id)app
+{
+	[_frame stop];
+	[@"bg" writeToFile:DATA @"/heartbeat" atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+}
+- (void)applicationWillEnterForeground:(id)app
+{
+	[UIApplication sharedApplication].idleTimerDisabled = YES;
+	[_frame start];
+}
+@end
+
+int main(int argc, char **argv)
+{
+	@autoreleasepool {
+		return UIApplicationMain(argc, argv, nil, @"AppDelegate");
+	}
+}

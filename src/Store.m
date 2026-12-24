@@ -1,0 +1,460 @@
+#import "Store.h"
+
+NSString *const StoreChanged = @"StoreChanged";
+
+/* A photo is deleted only after this many checks in a row did not list it: the
+   server answers with a shorter list, not an error, when one album fails. */
+#define GONE_CHECKS      3
+#define GONE_CHECKS_MANY 24     /* when more than half would go at once */
+#ifndef CHECK_SPACING
+#define CHECK_SPACING    240    /* seconds between checks that count */
+#endif
+#define KEEP_FREE        (500ULL << 20)
+
+@implementation Source
+@end
+
+@implementation Store {
+	NSMutableDictionary *_state;    /* sid -> {listed, lastOK, lastTry, error, missing} */
+	dispatch_queue_t _queue;
+	NSURLSession *_session;
+}
+
+- (instancetype)initWithFolder:(NSString *)folder
+{
+	if (!(self = [super init]))
+		return nil;
+	_folder = [folder copy];
+	_sources = [NSMutableArray new];
+	_queue = dispatch_queue_create("sync", DISPATCH_QUEUE_SERIAL);
+	NSURLSessionConfiguration *c = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+	c.timeoutIntervalForRequest = 30;
+	c.timeoutIntervalForResource = 90;
+	c.URLCache = nil;
+	_session = [NSURLSession sessionWithConfiguration:c];
+	[[NSFileManager defaultManager] createDirectoryAtPath:[self path:@"cache"]
+		withIntermediateDirectories:YES attributes:nil error:NULL];
+	[self load];
+	return self;
+}
+
+- (NSString *)path:(NSString *)name { return [_folder stringByAppendingPathComponent:name]; }
+
+- (void)log:(NSString *)line
+{
+	@synchronized (self) {
+		NSString *p = [self path:@"app.log"];
+		NSFileManager *fm = [NSFileManager defaultManager];
+		if ([fm attributesOfItemAtPath:p error:NULL].fileSize > 256 * 1024) {
+			[fm removeItemAtPath:[p stringByAppendingString:@".old"] error:NULL];
+			[fm moveItemAtPath:p toPath:[p stringByAppendingString:@".old"] error:NULL];
+		}
+		FILE *f = fopen(p.fileSystemRepresentation, "a");
+		if (!f)
+			return;
+		char when[32];
+		time_t now = time(NULL);
+		strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", localtime(&now));
+		fprintf(f, "%s %s\n", when, line.UTF8String);
+		fclose(f);
+	}
+}
+
+#pragma mark settings
+
+static id kind(id v, Class c) { return [v isKindOfClass:c] ? v : nil; }
+
+static double num(NSDictionary *d, NSString *k, double def, double lo, double hi)
+{
+	NSNumber *n = kind(d[k], [NSNumber class]);
+	double v = n ? n.doubleValue : def;
+	return v < lo ? lo : v > hi ? hi : v;
+}
+
+- (NSDictionary *)json:(NSString *)name
+{
+	NSData *d = [NSData dataWithContentsOfFile:[self path:name]];
+	return d ? kind([NSJSONSerialization JSONObjectWithData:d options:0 error:NULL], [NSDictionary class]) : nil;
+}
+
+- (void)write:(NSDictionary *)d to:(NSString *)name
+{
+	NSData *j = [NSJSONSerialization dataWithJSONObject:d options:NSJSONWritingPrettyPrinted error:NULL];
+	[j writeToFile:[self path:name] atomically:YES];
+}
+
+- (void)load
+{
+	NSDictionary *c = [self json:@"config.json"] ?: @{};
+	BOOL fresh = NO;
+
+	for (id o in kind(c[@"sources"], [NSArray class])) {
+		NSDictionary *d = kind(o, [NSDictionary class]);
+		NSString *url = [Store cleanURL:kind(d[@"url"], [NSString class])];
+		if (!url)
+			continue;
+		Source *s = [Source new];
+		s.url = url;
+		s.name = kind(d[@"name"], [NSString class]) ?: [NSURL URLWithString:url].host;
+		s.sid = kind(d[@"id"], [NSString class]);
+		if (!s.sid.length || [s.sid rangeOfString:@"/"].length || [s.sid hasPrefix:@"."]) {
+			s.sid = [NSUUID UUID].UUIDString;
+			fresh = YES;
+		}
+		s.enabled = num(d, @"enabled", 1, 0, 1) != 0;
+		[_sources addObject:s];
+	}
+	_seconds = num(c, @"seconds", 10, 3, 3600);
+	_fade = num(c, @"fade", 1, 0, 5);
+	_syncMinutes = num(c, @"syncMinutes", 15, 5, 1440);
+	_shuffle = num(c, @"shuffle", 1, 0, 1) != 0;
+	_night = num(c, @"night", 0, 0, 1) != 0;
+	_nightStart = num(c, @"nightStart", 22 * 60, 0, 1439);
+	_nightEnd = num(c, @"nightEnd", 7 * 60, 0, 1439);
+
+	_state = [NSMutableDictionary new];
+	NSDictionary *st = [self json:@"state.json"];
+	for (NSString *k in st)
+		if (kind(st[k], [NSDictionary class]))
+			_state[k] = st[k];
+	if (fresh)
+		[self save];
+}
+
+- (void)save
+{
+	NSMutableArray *a = [NSMutableArray new];
+	for (Source *s in _sources)
+		[a addObject:@{@"id": s.sid, @"name": s.name, @"url": s.url, @"enabled": @(s.enabled)}];
+	[self write:@{@"sources": a, @"seconds": @(_seconds), @"fade": @(_fade), @"syncMinutes": @(_syncMinutes),
+		      @"shuffle": @(_shuffle), @"night": @(_night), @"nightStart": @(_nightStart),
+		      @"nightEnd": @(_nightEnd)} to:@"config.json"];
+}
+
+- (BOOL)isNightAt:(NSDate *)date
+{
+	if (!_night || _nightStart == _nightEnd)
+		return NO;
+	time_t t = (time_t)date.timeIntervalSince1970;
+	struct tm tm;
+	localtime_r(&t, &tm);
+	int m = tm.tm_hour * 60 + tm.tm_min;
+	return _nightStart < _nightEnd ? m >= _nightStart && m < _nightEnd : m >= _nightStart || m < _nightEnd;
+}
+
++ (NSString *)cleanURL:(NSString *)typed
+{
+	NSString *s = [typed stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+	if (!s.length)
+		return nil;
+	if (![s rangeOfString:@"://"].length)
+		s = [@"https://" stringByAppendingString:s];
+	NSURLComponents *c = [NSURLComponents componentsWithString:s];
+	NSString *scheme = c.scheme.lowercaseString;
+	if (!c.host.length || !([scheme isEqual:@"https"] || [scheme isEqual:@"http"]))
+		return nil;
+	c.fragment = nil;
+	if (!c.path.length)
+		c.path = @"/";
+	return c.URL.absoluteString;
+}
+
+- (Source *)addSourceNamed:(NSString *)name url:(NSString *)url
+{
+	Source *s = [Source new];
+	s.sid = [NSUUID UUID].UUIDString;
+	s.url = url;
+	s.name = name.length ? name : [NSURL URLWithString:url].host;
+	s.enabled = YES;
+	[_sources addObject:s];
+	return s;
+}
+
+#pragma mark cache
+
+static NSString *sizeName(CGSize s) { return [NSString stringWithFormat:@"%dx%d", (int)s.width, (int)s.height]; }
+
+- (NSString *)cacheOf:(NSString *)sid { return [[self path:@"cache"] stringByAppendingPathComponent:sid]; }
+
+- (NSArray *)jpegsIn:(NSString *)dir
+{
+	NSMutableArray *a = [NSMutableArray new];
+	for (NSString *f in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:NULL])
+		if ([f.pathExtension isEqual:@"jpg"])
+			[a addObject:f];
+	return [a sortedArrayUsingSelector:@selector(compare:)];
+}
+
+- (NSArray<NSString *> *)photosForSize:(CGSize)size
+{
+	/* the other orientation's photos are better than none */
+	for (NSString *n in @[sizeName(size), sizeName(CGSizeMake(size.height, size.width))]) {
+		NSMutableArray *a = [NSMutableArray new];
+		for (Source *s in _sources) {
+			if (!s.enabled)
+				continue;
+			NSString *dir = [[self cacheOf:s.sid] stringByAppendingPathComponent:n];
+			for (NSString *f in [self jpegsIn:dir])
+				[a addObject:[dir stringByAppendingPathComponent:f]];
+		}
+		if (a.count)
+			return a;
+	}
+	return @[];
+}
+
+- (NSString *)statusOf:(Source *)source
+{
+	NSDictionary *st;
+	@synchronized (_state) { st = [_state[source.sid] copy]; }
+	if (!source.enabled)
+		return @"Off";
+	NSMutableSet *ids = [NSMutableSet new];
+	NSString *dir = [self cacheOf:source.sid];
+	for (NSString *n in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:NULL])
+		[ids addObjectsFromArray:[self jpegsIn:[dir stringByAppendingPathComponent:n]]];
+	NSString *r = [NSString stringWithFormat:@"%lu photos on this iPad", (unsigned long)ids.count];
+	if (st[@"error"])
+		return [r stringByAppendingFormat:@" \u00b7 %@", st[@"error"]];
+	if (st[@"lastOK"]) {
+		char when[32];
+		time_t t = [st[@"lastOK"] longValue];
+		strftime(when, sizeof when, "%b %e, %H:%M", localtime(&t));
+		return [r stringByAppendingFormat:@" \u00b7 checked %s", when];
+	}
+	return [r stringByAppendingString:@" \u00b7 not checked yet"];
+}
+
+#pragma mark sync
+
++ (NSArray<NSString *> *)photoIDsIn:(NSData *)data
+{
+	id list = nil;
+	NSDictionary *d = data ? kind([NSJSONSerialization JSONObjectWithData:data options:0 error:NULL], [NSDictionary class]) : nil;
+
+	if (d) {
+		list = d[@"photos"];
+	} else if (data) {      /* a server without manifest.php: the page carries the list */
+		NSString *page = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+		NSRange a = page ? [page rangeOfString:@"photos:\\s*\\[" options:NSRegularExpressionSearch] : NSMakeRange(NSNotFound, 0);
+		if (a.location != NSNotFound) {
+			NSUInteger from = NSMaxRange(a) - 1;
+			NSRange b = [page rangeOfString:@"]" options:0 range:NSMakeRange(from, page.length - from)];
+			if (b.length) {
+				NSString *j = [page substringWithRange:NSMakeRange(from, NSMaxRange(b) - from)];
+				list = [NSJSONSerialization JSONObjectWithData:[j dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL];
+			}
+		}
+	}
+	if (!(list = kind(list, [NSArray class])))
+		return nil;
+	/* ids become file names */
+	NSCharacterSet *bad = [NSCharacterSet characterSetWithCharactersInString:
+		@"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_"].invertedSet;
+	NSMutableOrderedSet *ids = [NSMutableOrderedSet new];
+	for (id p in list) {
+		NSString *i = kind([kind(p, [NSDictionary class]) objectForKey:@"id"], [NSString class]);
+		if (i.length && i.length <= 100 && ![i rangeOfCharacterFromSet:bad].length)
+			[ids addObject:i];
+	}
+	return ids.array;
+}
+
+static NSURL *endpoint(NSString *base, NSString *file, NSString *query)
+{
+	NSURLComponents *c = [NSURLComponents componentsWithString:base];
+	NSString *p = c.path.length ? c.path : @"/";
+	if (![p hasSuffix:@"/"])
+		p = p.pathExtension.length ? [p stringByDeletingLastPathComponent] : p;
+	if (![p hasSuffix:@"/"])
+		p = [p stringByAppendingString:@"/"];
+	c.path = [p stringByAppendingString:file];
+	if (query)
+		c.query = query;
+	return c.URL;
+}
+
+- (NSData *)get:(NSURL *)url code:(NSInteger *)code error:(NSString **)error
+{
+	dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+	__block NSData *body = nil;
+	__block NSInteger status = 0;
+	__block NSError *failed = nil;
+
+	[[_session dataTaskWithURL:url completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+		body = d;
+		failed = e;
+		if ([r isKindOfClass:[NSHTTPURLResponse class]])
+			status = ((NSHTTPURLResponse *)r).statusCode;
+		dispatch_semaphore_signal(sem);
+	}] resume];
+	dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+	*code = status;
+	if (failed || status != 200) {
+		*error = failed ? failed.localizedDescription : [NSString stringWithFormat:@"server answered %ld", (long)status];
+		return nil;
+	}
+	return body;
+}
+
+static BOOL isImage(NSData *d)
+{
+	const unsigned char *b = d.bytes;
+	NSUInteger n = d.length;
+	if (n < 1000)
+		return NO;
+	if (b[0] == 0xff && b[1] == 0xd8) {     /* JPEG, whole: its end marker is near the end */
+		for (NSUInteger i = n - 2; i > n - 64; i--)
+			if (b[i] == 0xff && b[i + 1] == 0xd9)
+				return YES;
+		return NO;
+	}
+	return b[0] == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G';
+}
+
+- (void)changed
+{
+	dispatch_async(dispatch_get_main_queue(), ^{
+		[[NSNotificationCenter defaultCenter] postNotificationName:StoreChanged object:self];
+	});
+}
+
+- (void)deleteGone:(NSSet *)listed state:(NSMutableDictionary *)st cache:(NSString *)cache
+{
+	NSFileManager *fm = [NSFileManager defaultManager];
+	NSArray *sizes = [fm contentsOfDirectoryAtPath:cache error:NULL];
+	NSMutableSet *have = [NSMutableSet new];
+	NSMutableDictionary *missing = [kind(st[@"missing"], [NSDictionary class]) mutableCopy] ?: [NSMutableDictionary new];
+	double now = [NSDate date].timeIntervalSince1970, last = [st[@"lastCount"] doubleValue];
+	BOOL count = now - last >= CHECK_SPACING || now < last;
+	NSUInteger gone = 0;
+
+	for (NSString *n in sizes)
+		for (NSString *f in [self jpegsIn:[cache stringByAppendingPathComponent:n]])
+			[have addObject:f.stringByDeletingPathExtension];
+	for (NSString *i in missing.allKeys)
+		if ([listed containsObject:i] || ![have containsObject:i])
+			[missing removeObjectForKey:i];
+	NSMutableSet *absent = [have mutableCopy];
+	[absent minusSet:listed];
+	int needed = absent.count * 2 > have.count ? GONE_CHECKS_MANY : GONE_CHECKS;
+	for (NSString *i in absent) {
+		int c = [missing[i] intValue] + (count ? 1 : 0);
+		missing[i] = @(c);
+		if (c < needed)
+			continue;
+		for (NSString *n in sizes)
+			[fm removeItemAtPath:[NSString stringWithFormat:@"%@/%@/%@.jpg", cache, n, i] error:NULL];
+		[missing removeObjectForKey:i];
+		gone++;
+	}
+	if (count)
+		st[@"lastCount"] = @(now);
+	st[@"missing"] = missing;
+	if (gone)
+		[self log:[NSString stringWithFormat:@"removed %lu photos no longer on the server", (unsigned long)gone]];
+}
+
+- (NSString *)sync:(NSString *)sid url:(NSString *)url size:(CGSize)size
+{
+	NSFileManager *fm = [NSFileManager defaultManager];
+	NSString *cache = [self cacheOf:sid], *dir = [cache stringByAppendingPathComponent:sizeName(size)];
+	NSMutableDictionary *st;
+	NSString *error = nil;
+	NSInteger code = 0;
+	NSUInteger added = 0, failed = 0;
+
+	@synchronized (_state) { st = [_state[sid] mutableCopy] ?: [NSMutableDictionary new]; }
+	NSArray *ids = [Store photoIDsIn:[self get:endpoint(url, @"manifest.php", nil) code:&code error:&error]];
+	if (!ids && code) {     /* 0: no connection, the page will not load either */
+		error = nil;
+		NSData *page = [self get:[NSURL URLWithString:url] code:&code error:&error];
+		ids = [Store photoIDsIn:page];
+		if (page && !ids)
+			error = @"no photo list there";
+	}
+	if (ids && !ids.count)
+		error = @"the server lists no photos";
+	if (ids.count) {
+		error = nil;
+		[fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
+		[self deleteGone:[NSSet setWithArray:ids] state:st cache:cache];
+		for (NSString *i in ids) {
+			@autoreleasepool {
+				NSString *file = [dir stringByAppendingFormat:@"/%@.jpg", i], *why = nil;
+				if ([fm fileExistsAtPath:file])
+					continue;
+				if ([[fm attributesOfFileSystemForPath:_folder error:NULL][NSFileSystemFreeSize] unsignedLongLongValue] < KEEP_FREE) {
+					error = @"the iPad is nearly full";
+					break;
+				}
+				NSString *q = [NSString stringWithFormat:@"asset=%@&width=%d&height=%d", i, (int)size.width, (int)size.height];
+				NSData *d = [self get:endpoint(url, @"proxy.php", q) code:&code error:&why];
+				if (d && isImage(d) && [d writeToFile:file atomically:YES]) {
+					if (++added == 1 || added % 10 == 0)
+						[self changed];
+					continue;
+				}
+				failed++;
+				if (!code) {    /* the network went away: the rest can wait */
+					error = why;
+					break;
+				}
+			}
+		}
+		if (!error && failed)
+			error = [NSString stringWithFormat:@"%lu photos failed, will retry", (unsigned long)failed];
+		st[@"listed"] = @(ids.count);
+		st[@"lastOK"] = @((long)time(NULL));
+	}
+	if (error)
+		st[@"error"] = error;
+	else
+		[st removeObjectForKey:@"error"];
+	@synchronized (_state) {
+		_state[sid] = st;
+		[self write:_state to:@"state.json"];
+	}
+	[self log:[NSString stringWithFormat:@"%@: %lu listed, %lu added%@%@", [NSURL URLWithString:url].host,
+		   (unsigned long)ids.count, (unsigned long)added, error ? @", " : @"", error ?: @""]];
+	return error;
+}
+
+- (void)syncForSize:(CGSize)size done:(void (^)(BOOL))done
+{
+	if (_syncing)
+		return;
+	_syncing = YES;
+	NSMutableArray *todo = [NSMutableArray new];
+	NSMutableSet *known = [NSMutableSet new];
+	for (Source *s in _sources) {
+		[known addObject:s.sid];
+		if (s.enabled)
+			[todo addObject:@[s.sid, s.url]];
+	}
+	dispatch_async(_queue, ^{
+		BOOL ok = YES;
+		NSFileManager *fm = [NSFileManager defaultManager];
+		/* photos of sources that were deleted or given another address */
+		for (NSString *sid in [fm contentsOfDirectoryAtPath:[self path:@"cache"] error:NULL])
+			if (![known containsObject:sid])
+				[fm removeItemAtPath:[self cacheOf:sid] error:NULL];
+		@synchronized (self->_state) {
+			for (NSString *sid in self->_state.allKeys)
+				if (![known containsObject:sid])
+					[self->_state removeObjectForKey:sid];
+		}
+		for (NSArray *t in todo)
+			@autoreleasepool {
+				if ([self sync:t[0] url:t[1] size:size])
+					ok = NO;
+			}
+		dispatch_async(dispatch_get_main_queue(), ^{
+			self->_syncing = NO;
+			[[NSNotificationCenter defaultCenter] postNotificationName:StoreChanged object:self];
+			if (done)
+				done(ok);
+		});
+	});
+}
+@end
