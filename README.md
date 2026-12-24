@@ -27,6 +27,10 @@ For iOS 9.3.5 and 9.3.6, the last versions for the iPad 2 (9.3.6 is for models w
 cellular). Tested on an iPad 2 Wi-Fi (iPad2,1, A1395) with 9.3.5; the jailbreak
 tools list both versions.
 
+**Time:** about 15 minutes per iPad once the app is built, from jailbreak to photos
+on the screen. Longer if the jailbreak needs many tries.
+*(Aside: building takes about a second on an M1 Mac.)*
+
 **Contents:** [Requirements](#requirements) · [1. Jailbreak](#1-jailbreak) · [2. Make it permanent](#2-make-the-jailbreak-permanent) ·
 [3. OpenSSH](#3-openssh) · [4. Build](#4-build) · [5. Install](#5-install) ·
 [Using it](#using-it) · [How it works](#how-it-works) · [Troubleshooting](#troubleshooting) ·
