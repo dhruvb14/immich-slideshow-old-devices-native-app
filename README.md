@@ -1,6 +1,10 @@
 # Photo Frame for old iPads
 
-A native photo frame app for a jailbroken iPad 2 on iOS 9.3.5 or 9.3.6. It shows the
+**About 15 minutes per iPad, jailbreak and app together**, not counting the setup of
+the [server](#requirements) it needs. Longer if the jailbreak takes many tries.
+*(Aside: building the app takes about a second on an M1 Mac.)*
+
+A native photo frame app for a jailbroken iPad 2 on iOS 9. It shows the
 photos of one or more
 [immich-slideshow-old-devices](https://github.com/damarte/immich-slideshow-old-devices)
 servers, keeps them on the iPad, and comes back by itself after a crash, a hang
@@ -23,13 +27,8 @@ or a restart.
 - Portrait and landscape: photos for both are downloaded up front, so turning the
   iPad needs no server
 
-For iOS 9.3.5 and 9.3.6, the last versions for the iPad 2 (9.3.6 is for models with
-cellular). Tested on an iPad 2 Wi-Fi (iPad2,1, A1395) with 9.3.5; the jailbreak
-tools list both versions.
-
-**Time:** about 15 minutes per iPad once the app is built, from jailbreak to photos
-on the screen. Longer if the jailbreak needs many tries.
-*(Aside: building takes about a second on an M1 Mac.)*
+**Works with:** the iPad 2 on iOS 9. Tested only on 9.3.5 (Wi-Fi model, iPad2,1,
+A1395); every other iOS 9 version, 9.0 to 9.3.6, should work the same.
 
 **Contents:** [Requirements](#requirements) · [1. Jailbreak](#1-jailbreak) · [2. Make it permanent](#2-make-the-jailbreak-permanent) ·
 [3. OpenSSH](#3-openssh) · [4. Build](#4-build) · [5. Install](#5-install) ·
@@ -44,7 +43,7 @@ on the screen. Longer if the jailbreak needs many tries.
    [its installation guide](https://github.com/damarte/immich-slideshow-old-devices#installation)
    first, and check that the slideshow opens in a browser. That address is what
    you give this app.
-2. An iPad 2 on iOS 9.3.5 or 9.3.6 that can reach that server. Once photos are saved it
+2. An iPad 2 on iOS 9 that can reach that server. Once photos are saved it
    can be away from it.
 3. A Mac with Apple's Command Line Tools, to build and install.
 
@@ -53,7 +52,7 @@ on the screen. Longer if the jailbreak needs many tries.
 You do this at your own risk. Copy off anything you care about first, have the
 Apple ID password at hand, and keep the iPad on power throughout.
 
-There is no need to downgrade: iOS 9.3.5 and 9.3.6 can be jailbroken permanently. iOS 8.4.1
+There is no need to up- or downgrade: all of iOS 9 can be jailbroken permanently. iOS 8.4.1
 is worse here, as it lacks the ciphers (AES-GCM) many HTTPS servers now insist on.
 
 1. On the iPad, close all Safari tabs and other apps, **then restart it**. Starting
@@ -85,6 +84,10 @@ If it never works, [EverPwnage](https://ios.cfw.guide/installing-everpwnage) is
 an app that does the same and can install the next two steps too.
 
 ## 2. Make the jailbreak permanent
+
+**Only for iOS 9.3.5 and 9.3.6.** On 9.3.4 and older, Carbon's jailbreak already
+survives a restart: go on to [step 3](#3-openssh). Settings > General > About shows
+the version.
 
 On 9.3.5 and 9.3.6 Carbon's jailbreak is gone after a restart until you add the
 [iocaste](https://github.com/staturnzz/iocaste) untether.
