@@ -11,8 +11,8 @@ or a restart.
 - Any number of sources, added, changed and switched off on the iPad
 - Pin one album, show them all, or save mixes of several
 - Slide time, crossfade, shuffle, and a black screen at night
-- Portrait and landscape: turn the iPad and it fetches photos cut for that side,
-  showing the ones it has, without their borders, until then
+- Portrait and landscape: photos for both are downloaded up front, so turning the
+  iPad needs no server
 
 Tested on one device: iPad 2 Wi-Fi (iPad2,1, A1395), iOS 9.3.5 (13G36).
 
@@ -143,6 +143,7 @@ install. The jailbreak, OpenSSH and your server stay as they are.
 - **Tap** for Previous, Pause, Next, Albums and Settings. **Swipe** to go back and forth.
 - **Settings > Photo sources**: tap one to change or delete it, or add another.
   An address is what you would open in Safari, with options such as `?album_id=...`.
+  All its photos start downloading at once; the list shows how far it is.
 - **Settings > Album to show** is the default, also after a restart: *All albums*,
   one of them, or a mix. *New mix* saves a combination under a name; (i) changes it.
 - **Albums**, after a tap on the photo, shows another one just for now.
@@ -165,7 +166,8 @@ install. The jailbreak, OpenSSH and your server stay as they are.
 
 **Syncing.** The photo list comes from the server's `manifest.php`, or on older
 versions from the page itself; photos from `proxy.php`, cut to this screen,
-one at a time and only those not on the iPad yet. The slideshow plays from the
+one at a time and only those not on the iPad yet: every source for the orientation
+in use first, then all of them for the other one. The slideshow plays from the
 iPad and never waits for this; every source that is on is kept, shown or not.
 A server that fails to read one album answers with a shorter list, not an error,
 so a photo is deleted only after 3 checks in a row without it, or 24 when more

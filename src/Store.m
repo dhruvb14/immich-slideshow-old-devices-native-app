@@ -314,9 +314,15 @@ static NSString *sizeName(CGSize s) { return [NSString stringWithFormat:@"%dx%d"
 		return @"Off";
 	NSMutableSet *ids = [NSMutableSet new];
 	NSString *dir = [self cacheOf:source.sid];
-	for (NSString *n in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:NULL])
-		[ids addObjectsFromArray:[self jpegsIn:[dir stringByAppendingPathComponent:n]]];
+	NSUInteger files = 0, all = [st[@"listed"] unsignedIntegerValue] * 2;     /* two orientations */
+	for (NSString *n in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:NULL]) {
+		NSArray *f = [self jpegsIn:[dir stringByAppendingPathComponent:n]];
+		[ids addObjectsFromArray:f];
+		files += f.count;
+	}
 	NSString *r = [NSString stringWithFormat:@"%lu photos on this iPad", (unsigned long)ids.count];
+	if (_syncing && !st[@"error"] && files < all)
+		return [r stringByAppendingFormat:@" \u00b7 downloading, %lu%%", (unsigned long)(files * 100 / all)];
 	if (st[@"error"])
 		return [r stringByAppendingFormat:@" \u00b7 %@", st[@"error"]];
 	if (st[@"lastOK"]) {
@@ -458,69 +464,112 @@ static BOOL isImage(NSData *d)
 		[self log:[NSString stringWithFormat:@"removed %lu photos no longer on the server", (unsigned long)gone]];
 }
 
-- (NSString *)sync:(NSString *)sid url:(NSString *)url size:(CGSize)size
+/* The photos in ids that are not here yet, for one orientation.  Returns why it
+   stopped early; photos the server could not give go into failed. */
+- (NSString *)fetch:(NSArray *)ids of:(NSString *)sid url:(NSString *)url size:(CGSize)size failed:(NSMutableSet *)failed added:(NSUInteger *)added
 {
 	NSFileManager *fm = [NSFileManager defaultManager];
-	NSString *cache = [self cacheOf:sid], *dir = [cache stringByAppendingPathComponent:sizeName(size)];
-	NSMutableDictionary *st;
-	NSString *error = nil;
-	NSInteger code = 0;
-	NSUInteger added = 0, failed = 0;
+	NSString *dir = [[self cacheOf:sid] stringByAppendingPathComponent:sizeName(size)];
 
-	@synchronized (_state) { st = [_state[sid] mutableCopy] ?: [NSMutableDictionary new]; }
-	NSArray *ids = [Store photoIDsIn:[self get:endpoint(url, @"manifest.php", nil) code:&code error:&error]];
-	if (!ids && code) {     /* 0: no connection, the page will not load either */
-		error = nil;
-		NSData *page = [self get:[NSURL URLWithString:url] code:&code error:&error];
-		ids = [Store photoIDsIn:page];
-		if (page && !ids)
-			error = @"no photo list there";
-	}
-	if (ids && !ids.count)
-		error = @"the server lists no photos";
-	if (ids.count) {
-		error = nil;
-		[fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
-		[self deleteGone:[NSSet setWithArray:ids] state:st cache:cache];
-		for (NSString *i in ids) {
-			@autoreleasepool {
-				NSString *file = [dir stringByAppendingFormat:@"/%@.jpg", i], *why = nil;
-				if ([fm fileExistsAtPath:file])
-					continue;
-				if ([[fm attributesOfFileSystemForPath:_folder error:NULL][NSFileSystemFreeSize] unsignedLongLongValue] < KEEP_FREE) {
-					error = @"the iPad is nearly full";
-					break;
-				}
-				NSString *q = [NSString stringWithFormat:@"asset=%@&width=%d&height=%d", i, (int)size.width, (int)size.height];
-				NSData *d = [self get:endpoint(url, @"proxy.php", q) code:&code error:&why];
-				if (d && isImage(d) && [d writeToFile:file atomically:YES]) {
-					if (++added == 1 || added % 10 == 0)
-						[self changed];
-					continue;
-				}
-				failed++;
-				if (!code) {    /* the network went away: the rest can wait */
-					error = why;
-					break;
-				}
+	[fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
+	for (NSString *i in ids) {
+		@autoreleasepool {
+			NSString *file = [dir stringByAppendingFormat:@"/%@.jpg", i], *why = nil;
+			NSInteger code = 0;
+			if ([fm fileExistsAtPath:file])
+				continue;
+			if ([[fm attributesOfFileSystemForPath:_folder error:NULL][NSFileSystemFreeSize] unsignedLongLongValue] < KEEP_FREE)
+				return @"the iPad is nearly full";
+			NSString *q = [NSString stringWithFormat:@"asset=%@&width=%d&height=%d", i, (int)size.width, (int)size.height];
+			NSData *d = [self get:endpoint(url, @"proxy.php", q) code:&code error:&why];
+			if (d && isImage(d) && [d writeToFile:file atomically:YES]) {
+				if (++*added == 1 || *added % 10 == 0)
+					[self changed];
+				continue;
 			}
+			[failed addObject:i];
+			if (!code)      /* the network went away: the rest can wait */
+				return why;
 		}
-		if (!error && failed)
-			error = [NSString stringWithFormat:@"%lu photos failed, will retry", (unsigned long)failed];
-		st[@"listed"] = @(ids.count);
-		st[@"lastOK"] = @((long)time(NULL));
 	}
-	if (error)
-		st[@"error"] = error;
-	else
-		[st removeObjectForKey:@"error"];
+	return nil;
+}
+
+- (void)note:(NSString *)sid state:(NSDictionary *)st
+{
 	@synchronized (_state) {
 		_state[sid] = st;
 		[self write:_state to:@"state.json"];
 	}
-	[self log:[NSString stringWithFormat:@"%@: %lu listed, %lu added%@%@", [NSURL URLWithString:url].host,
-		   (unsigned long)ids.count, (unsigned long)added, error ? @", " : @"", error ?: @""]];
-	return error;
+}
+
+/* what the server has now; nil and an error when it did not say */
+- (NSArray *)listOf:(NSString *)url error:(NSString **)error
+{
+	NSInteger code = 0;
+	NSArray *ids = [Store photoIDsIn:[self get:endpoint(url, @"manifest.php", nil) code:&code error:error]];
+	if (!ids && code) {     /* 0: no connection, the page will not load either */
+		*error = nil;
+		NSData *page = [self get:[NSURL URLWithString:url] code:&code error:error];
+		ids = [Store photoIDsIn:page];
+		if (page && !ids)
+			*error = @"no photo list there";
+	}
+	if (ids && !ids.count)
+		*error = @"the server lists no photos";
+	return ids.count ? ids : nil;
+}
+
+/* All photos of all sources for both orientations: first the one in use, so that
+   every album can be shown soon, then the other, so that a turn needs no server. */
+- (BOOL)syncSources:(NSArray *)todo size:(CGSize)size
+{
+	NSMutableDictionary *lists = [NSMutableDictionary new], *errors = [NSMutableDictionary new], *failed = [NSMutableDictionary new];
+	CGSize sizes[2] = {size, CGSizeMake(size.height, size.width)};
+	NSUInteger added[todo.count + 1];
+	BOOL ok = YES;
+
+	for (int turn = 0; turn < 2; turn++)
+		for (NSUInteger n = 0; n < todo.count; n++)
+			@autoreleasepool {
+				NSString *sid = todo[n][0], *url = todo[n][1], *error = nil;
+				NSMutableDictionary *st;
+				@synchronized (_state) { st = [_state[sid] mutableCopy] ?: [NSMutableDictionary new]; }
+				if (!turn) {
+					added[n] = 0;
+					failed[sid] = [NSMutableSet new];
+					NSArray *ids = [self listOf:url error:&error];
+					if (ids) {
+						error = nil;
+						lists[sid] = ids;
+						[self deleteGone:[NSSet setWithArray:ids] state:st cache:[self cacheOf:sid]];
+						[st removeObjectForKey:@"error"];
+						st[@"listed"] = @(ids.count);
+						st[@"lastOK"] = @((long)time(NULL));
+						[self note:sid state:st];
+					}
+				}
+				if (lists[sid] && !errors[sid])
+					error = [self fetch:lists[sid] of:sid url:url size:sizes[turn] failed:failed[sid] added:&added[n]];
+				if (error)
+					errors[sid] = error;
+				if (!turn && !errors[sid])
+					continue;
+				NSUInteger bad = [failed[sid] count];
+				if (!(error = errors[sid]) && bad)
+					error = [NSString stringWithFormat:@"%lu photos failed, will retry", (unsigned long)bad];
+				if (error) {
+					ok = NO;
+					st[@"error"] = error;
+				} else {        /* iOS 9: no nil through [] */
+					[st removeObjectForKey:@"error"];
+				}
+				[self note:sid state:st];
+				if (turn)
+					[self log:[NSString stringWithFormat:@"%@: %lu listed, %lu added%@%@", [NSURL URLWithString:url].host,
+						   (unsigned long)[lists[sid] count], (unsigned long)added[n], error ? @", " : @"", error ?: @""]];
+			}
+	return ok;
 }
 
 - (void)syncForSize:(CGSize)size done:(void (^)(BOOL))done
@@ -536,7 +585,6 @@ static BOOL isImage(NSData *d)
 			[todo addObject:@[s.sid, s.url]];
 	}
 	dispatch_async(_queue, ^{
-		BOOL ok = YES;
 		NSFileManager *fm = [NSFileManager defaultManager];
 		/* photos of sources that were deleted or given another address */
 		for (NSString *sid in [fm contentsOfDirectoryAtPath:[self path:@"cache"] error:NULL])
@@ -547,11 +595,7 @@ static BOOL isImage(NSData *d)
 				if (![known containsObject:sid])
 					[self->_state removeObjectForKey:sid];
 		}
-		for (NSArray *t in todo)
-			@autoreleasepool {
-				if ([self sync:t[0] url:t[1] size:size])
-					ok = NO;
-			}
+		BOOL ok = [self syncSources:todo size:size];
 		dispatch_async(dispatch_get_main_queue(), ^{
 			self->_syncing = NO;
 			[[NSNotificationCenter defaultCenter] postNotificationName:StoreChanged object:self];

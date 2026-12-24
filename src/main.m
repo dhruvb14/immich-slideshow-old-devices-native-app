@@ -47,7 +47,7 @@ static UIImage *trimmed(UIImage *raw)
 	NSTimer *_tick, *_next;
 	NSDate *_nextSync, *_awakeUntil, *_barUntil, *_settingsUntil;
 	CGSize _size;
-	BOOL _paused, _loading, _asleep, _running, _again;
+	BOOL _paused, _loading, _asleep, _running, _again, _syncAgain;
 	dispatch_queue_t _decode;
 }
 
@@ -212,6 +212,10 @@ static UIImage *trimmed(UIImage *raw)
 			self->_nextSync = nil;
 		else if (!ok)
 			self->_nextSync = [NSDate dateWithTimeIntervalSinceNow:120];
+		if (self->_syncAgain) { /* an album was added meanwhile: do not let it wait */
+			self->_syncAgain = NO;
+			[self sync];
+		}
 	}];
 	[self updateMessage];
 }
@@ -452,7 +456,10 @@ static UIImage *trimmed(UIImage *raw)
 	[self hideBar];
 	_settingsUntil = [NSDate dateWithTimeIntervalSinceNow:600];
 	SettingsController *s = [[SettingsController alloc] initWithStore:_store];
-	s.syncNow = ^{ [self sync]; };
+	s.syncNow = ^{
+		self->_syncAgain = self->_store.syncing;
+		[self sync];
+	};
 	s.closed = ^{           /* or a mix opened on top of it: the time limit stays */
 		[self albumChanged];
 		self->_nextSync = nil;

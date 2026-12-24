@@ -19,7 +19,7 @@ class H(BaseHTTPRequestHandler):
             return self.out(200, ('{"photos":%s}' % photos).encode(), "application/json")
         if u.path == "/frame/": return self.out(200, ("<html>initSlideshow({\n photos: %s,\n duration: 5 })" % photos).encode())
         if u.path == "/frame/proxy.php":
-            assert q["width"] == "1024" and q["height"] == "768"
+            assert (q["width"], q["height"]) in (("1024", "768"), ("768", "1024"))
             if q["asset"] == S["bad"]: return self.out(500, b"no")
             return self.out(200, JPEG[:3000] if q["asset"] == S["trunc"] else JPEG, "image/jpeg")
         self.out(404, b"File not found.")

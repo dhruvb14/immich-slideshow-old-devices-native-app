@@ -175,6 +175,8 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 		_store.night = s.on;
 	else if (row >= 0 && row < (NSInteger)_store.sources.count) {
 		_store.sources[row].enabled = s.on;
+		if (s.on && self.syncNow)
+			self.syncNow();
 		[self performSelector:@selector(refresh) withObject:nil afterDelay:0.4];
 	}
 	[_store save];

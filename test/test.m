@@ -74,6 +74,9 @@ int main(int c, char **v) { @autoreleasepool {
 	Source *y = [s addSourceNamed:@"Y" url:x.url], *z = [s addSourceNamed:@"Z" url:x.url];
 	OK(check(s) && count(s) == 18 && [s.showing isEqual:ShowAll], "all albums by default: 3 x 6 photos");
 	CGSize T = CGSizeMake(L.height, L.width);
+	OK([s photosForSize:T].count == 18 && [[s photosForSize:T][0] rangeOfString:@"768x1024"].length, "adding fetches every photo for both orientations at once");
+	for (Source *o in s.sources)
+		[[NSFileManager defaultManager] removeItemAtPath:[dir stringByAppendingFormat:@"/cache/%@/768x1024", o.sid] error:NULL];
 	OK([s photosForSize:T].count == 18, "turned: the other side's photos until its own are here");
 	NSString *one = [s photosForSize:L][0], *w = [one.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent stringByAppendingFormat:@"/%dx%d", (int)T.width, (int)T.height];
 	[[NSFileManager defaultManager] createDirectoryAtPath:w withIntermediateDirectories:YES attributes:nil error:NULL];
