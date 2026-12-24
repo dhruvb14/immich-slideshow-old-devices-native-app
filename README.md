@@ -27,8 +27,13 @@ There is no need to downgrade: iOS 9.3.5 can be jailbroken permanently. iOS 8.4.
 is worse here, as it lacks the ciphers (AES-GCM) many HTTPS servers now insist on.
 
 1. On the iPad, close other apps and Safari tabs.
-2. In Safari open `http://carbon.sep.lol` ([guide](https://ios.cfw.guide/using-carbon)) and tap **Run**.
-3. Leave it alone. It ends with **Cydia** on the home screen.
+2. In Safari open `http://carbon.sep.lol` ([guide](https://ios.cfw.guide/using-carbon)).
+3. **Tap "Install certs" at the very top of that page first**, and install the
+   profile it opens (Install, passcode if asked, Install again). iOS 9's own
+   certificates are too old for many of today's HTTPS sites, Cydia's repositories
+   among them. [What is in it](#certificates).
+4. Go back to the page in Safari and tap **Run**.
+5. Leave it alone. It ends with **Cydia** on the home screen.
    - It restarts, or the page reloads, without Cydia: run it again.
    - It sits on "Waiting for exploiting to finish" for minutes and nothing
      reacts: hold **Home + Power** until the Apple logo appears, then run it again.
@@ -41,7 +46,8 @@ an app that does the same and can install the next two steps too.
 On 9.3.5 Carbon's jailbreak is gone after a restart until you add the
 [iocaste](https://github.com/staturnzz/iocaste) untether.
 
-1. Open Cydia and let it load its sources.
+1. Open Cydia and let it load its sources. Certificate or SSL errors here mean
+   the profile from step 1 is missing: install it, then refresh.
 2. Search for **iocaste untether**, install it.
    **Do not leave Cydia or cut the power while it installs** (up to 5 minutes):
    an interrupted install can leave the iPad restarting for ever, and only a
@@ -71,11 +77,28 @@ On 9.3.5 Carbon's jailbreak is gone after a restart until you add the
 The two `ssh-rsa` options are needed because the iPad's OpenSSH 6.7 is older than
 what a current Mac accepts by default. A different key: `KEY=~/.ssh/other ./install.sh ...`
 
-### HTTPS with Let's Encrypt
+### Optional: Let's Encrypt
 
-iOS 9 does not know Let's Encrypt's root. Open
-<https://letsencrypt.org/certs/isrgrootx1.der> in Safari on the iPad and install
-the profile once. The server must offer TLS 1.2. Plain `http://` works as well.
+Only if your photo server uses a Let's Encrypt certificate **and** you skipped
+"Install certs" in step 1; that profile already includes Let's Encrypt's root.
+
+1. In Safari on the iPad open <https://letsencrypt.org/certs/isrgrootx1.der>
+   (ISRG Root X1). If the page does not load, mail yourself the file or serve it
+   over plain `http://` from your network.
+2. Install the profile it opens. It is listed in Settings > General > Profiles.
+
+The server must also offer TLS 1.2. With plain `http://` none of this is needed.
+
+### Certificates
+
+"Install certs" is a profile called *Hanabi's Updated Root CA's*. When checked in
+December 2026 it held 38 certificates and no other settings: roots of DigiCert,
+GeoTrust, USERTrust, Amazon, Comodo, Entrust, Starfield, GlobalSign, Google and
+Let's Encrypt (ISRG Root X1 and X2), and Apple's own. Its ISRG Root X1 is the
+official one, SHA-256 `96:BC:EC:06:26:49:76:F3:...:DF:08:C6`.
+
+It comes from a third party over plain HTTP, and the iPad will trust every site
+these certificates vouch for. To remove it: Settings > General > Profiles.
 
 ## 4. Build
 
@@ -156,7 +179,9 @@ On the iPad:
 
 - **See the screen from the Mac:** `./snapshot.sh IPAD_IP`, or with `settings` after it.
 - **Install fails right after a restart:** give the iPad a minute, run it again.
-- **"certificate" or "secure connection" errors under a source:** see [HTTPS](#https-with-lets-encrypt).
+- **"certificate" or "secure connection" errors under a source:** install the
+  certificates, from [step 1](#1-jailbreak) or [Let's Encrypt's alone](#optional-lets-encrypt).
+- **Cydia shows certificate errors for its sources:** the profile from [step 1](#1-jailbreak) is missing.
 - **"no photo list there":** the address opens something else, such as a login page.
 - **The iPad restarts for ever:** restore it with
   [Legacy iOS Kit](https://github.com/LukeZGD/Legacy-iOS-Kit/wiki/Restore-32-bit-Device).
