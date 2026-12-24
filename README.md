@@ -52,17 +52,26 @@ Apple ID password at hand, and keep the iPad on power throughout.
 There is no need to downgrade: iOS 9.3.5 and 9.3.6 can be jailbroken permanently. iOS 8.4.1
 is worse here, as it lacks the ciphers (AES-GCM) many HTTPS servers now insist on.
 
-1. On the iPad, close other apps and Safari tabs.
+1. On the iPad, close all Safari tabs and other apps, **then restart it**. Starting
+   fresh gives the best chance.
 2. In Safari open `http://carbon.sep.lol` ([guide](https://ios.cfw.guide/using-carbon)).
 3. **Tap "Install certs" at the very top of that page first**, and install the
    profile it opens (Install, passcode if asked, Install again). iOS 9's own
    certificates are too old for many of today's HTTPS sites, Cydia's repositories
    among them. [What is in it](#certificates).
 4. Go back to the page in Safari and tap **Run**.
-5. Leave it alone. It ends with **Cydia** on the home screen.
-   - It restarts, or the page reloads, without Cydia: run it again.
-   - It sits on "Waiting for exploiting to finish" for minutes and nothing
-     reacts: hold **Home + Power** until the Apple logo appears, then run it again.
+5. Leave it alone while it works. When it is done, press **Home**: **Cydia** is on
+   the home screen.
+
+**Expect it to fail a few times.** 5 to 10 tries are normal. On our iPads a
+failed one changed nothing, and we could simply try again:
+
+- The page reloads, or the iPad restarts, without Cydia: open the page and tap
+  **Run** again.
+- It sits on "Waiting for exploiting to finish" for minutes and nothing reacts:
+  hold **Home + Power** until the Apple logo appears, then try again.
+- Still nothing after several tries: close the tabs, restart the iPad and begin
+  again at step 2. The certificates stay installed.
 
 If it never works, [EverPwnage](https://ios.cfw.guide/installing-everpwnage) is
 an app that does the same and can install the next two steps too.
