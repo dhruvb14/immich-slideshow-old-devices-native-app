@@ -166,6 +166,14 @@ int main(int c, char **v) { @autoreleasepool {
 	OK([s isNightAt:at(1, 30)] && ![s isNightAt:at(2, 0)] && ![s isNightAt:at(0, 30)], "night within a day");
 	[@"{broken" writeToFile:[dir stringByAppendingString:@"/config.json"] atomically:YES encoding:4 error:NULL];
 	OK([[Store alloc] initWithFolder:dir].seconds == 10, "a broken config falls back to defaults");
+	NSString *hand = [dir stringByAppendingString:@"-hand"];
+	[[NSFileManager defaultManager] createDirectoryAtPath:hand withIntermediateDirectories:YES attributes:nil error:NULL];
+	OK([[NSFileManager defaultManager] copyItemAtPath:@"sources.example.json" toPath:[hand stringByAppendingPathComponent:@"config.json"] error:NULL], "sources.example.json");
+	s = [[Store alloc] initWithFolder:hand];
+	OK(s.sources.count == 3 && s.mixes.count == 1 && s.mixes[0].sids.count == 2 && [[s nameOf:s.showing] isEqual:@"Everyone"], "names, a mix and the default from a file written by hand");
+	NSString *mid = s.showing;
+	s = [[Store alloc] initWithFolder:hand];
+	OK([s.showing isEqual:mid] && s.mixes[0].sids.count == 2, "the same after a restart");
 	printf("%d failed\n", bad);
 	return bad != 0;
 } }

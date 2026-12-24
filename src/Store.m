@@ -106,6 +106,16 @@ static double num(NSDictionary *d, NSString *k, double def, double lo, double hi
 	[j writeToFile:[self path:name] atomically:YES];
 }
 
+/* A source as config.json has it: by id, or by name in a file written by hand */
+- (Source *)sourceFor:(NSString *)idOrName
+{
+	Source *found = [self source:idOrName];
+	for (Source *s in _sources)
+		if (!found && [s.name isEqual:idOrName])
+			found = s;
+	return found;
+}
+
 - (void)load
 {
 	NSDictionary *c = [self json:@"config.json"] ?: @{};
@@ -134,13 +144,28 @@ static double num(NSDictionary *d, NSString *k, double def, double lo, double hi
 		m.name = kind(d[@"name"], [NSString class]) ?: @"Mix";
 		NSMutableArray *sids = [NSMutableArray new];
 		for (id i in kind(d[@"sources"], [NSArray class]))
-			if ([self source:kind(i, [NSString class])])
-				[sids addObject:i];
+		{
+			NSString *sid = [self sourceFor:kind(i, [NSString class])].sid;
+			if (sid && ![sids containsObject:sid])
+				[sids addObject:sid];
+		}
 		m.sids = sids;
+		if (d && !m.mid.length) {
+			m.mid = [NSUUID UUID].UUIDString;
+			fresh = YES;
+		}
 		if (m.mid.length && sids.count)
 			[_mixes addObject:m];
 	}
 	_showDefault = kind(c[@"show"], [NSString class]) ?: ShowAll;
+	if (![_showDefault isEqual:ShowAll] && ![self source:_showDefault] && ![self mix:_showDefault]) {
+		NSString *named = [self sourceFor:_showDefault].sid;
+		for (Mix *m in _mixes)
+			if (!named && [m.name isEqual:_showDefault])
+				named = m.mid;
+		_showDefault = named ?: ShowAll;
+		fresh = YES;
+	}
 	_seconds = num(c, @"seconds", 10, 3, 3600);
 	_fade = num(c, @"fade", 1, 0, 5);
 	_syncMinutes = num(c, @"syncMinutes", 15, 5, 1440);

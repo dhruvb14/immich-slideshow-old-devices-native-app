@@ -1,4 +1,11 @@
-{"sources": [
-  {"name": "Family", "url": "https://photos.example.com/"},
-  {"name": "Trips",  "url": "https://slideshow.example.com/?album_id=YOUR_ALBUM_ID"}
-]}
+{
+  "sources": [
+    {"name": "Family", "url": "https://photos.example.com/"},
+    {"name": "Trips", "url": "https://slideshow.example.com/?album_id=YOUR_ALBUM_ID"},
+    {"name": "Pets", "url": "https://pets.example.com/"}
+  ],
+  "mixes": [
+    {"name": "Everyone", "sources": ["Family", "Pets"]}
+  ],
+  "show": "Everyone"
+}

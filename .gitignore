@@ -1,4 +1,6 @@
 build/
 sources.local.json
+*.local.json
+.env*
 .DS_Store
 snapshot.png

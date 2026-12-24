@@ -122,8 +122,43 @@ test/run.sh
 
 ## 5. Install
 
-Optional: copy `sources.example.json` to `sources.local.json` and put your
-servers in. It is used only when the iPad has no settings yet, and git ignores it.
+### Optional: set up your albums beforehand
+
+You can add your servers on the iPad after installing. To have them there from
+the start, put them in a file of your own:
+
+```bash
+cp sources.example.json sources.local.json
+```
+
+Edit `sources.local.json`:
+
+```json
+{
+  "sources": [
+    {"name": "Family", "url": "https://photos.example.com/"},
+    {"name": "Trips", "url": "https://slideshow.example.com/?album_id=YOUR_ALBUM_ID"},
+    {"name": "Pets", "url": "https://pets.example.com/"}
+  ],
+  "mixes": [
+    {"name": "Everyone", "sources": ["Family", "Pets"]}
+  ],
+  "show": "Everyone"
+}
+```
+
+- `sources`: a name of your choice and the address, as many as you like.
+- `mixes` (optional): combinations of sources, by their names.
+- `show` (optional): the album or mix to begin with. Without it, all of them.
+
+**This file stays on your computer.** Git ignores it, like a `.env` file, so your
+addresses do not end up in the repository. The app itself comes with none.
+
+`install.sh` copies it to an iPad that has no settings yet. An iPad that has
+some keeps its own: change those in the app, or [uninstall](#uninstall) first to
+start over.
+
+### Install
 
 ```bash
 ./install.sh IPAD_IP
