@@ -52,8 +52,9 @@ download of the run).
 
 **In a pull request** a changed picture is not a failure. If a second run makes the same
 one, GitHub commits it to the branch and shows it in a comment, before and after: look
-at them before merging, and `git pull` before you go on. On `main`, and in a pull
-request from a fork, changed pictures still fail the tests.
+at them before merging, and `git pull` before you go on. The tests of that commit wait
+for an approval; pushing an empty one (`git commit --allow-empty`) starts them without.
+On `main`, and in a pull request from a fork, changed pictures still fail the tests.
 
 On your own computer: `test/screens.sh update`, look at the pictures, commit them.
 If only GitHub's pictures differ, take the ones from its download. It needs Xcode

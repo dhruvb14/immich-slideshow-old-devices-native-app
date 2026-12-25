@@ -26,11 +26,7 @@ git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bo
 	commit -qm "Pictures: $n changed in the tests of ${TESTED:0:7}"
 new=$(git rev-parse HEAD)
 git push -q origin "HEAD:refs/heads/$BRANCH"    # refused when somebody pushed meanwhile; that has tests of its own
-# GitHub starts no tests for what a workflow pushes: the new commit says how they went
 run=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
-[ "$RESULT" = success ] && what="Passed" || what="FAILED"
-gh api "repos/$GITHUB_REPOSITORY/statuses/$new" -f state="$RESULT" -f context=Tests -f target_url="$run" \
-	-f description="$what on ${TESTED:0:7}; only pictures changed since" >/dev/null
 {
 	echo "### 🖼️ $n screenshots changed: please look at them before merging"
 	echo

@@ -130,6 +130,8 @@ panel settings settings-landscape
 turn 0 800x1280
 N=1 config 1000 3600 ',"offlineMinutes":0'     # one photo: which one is next depends on the timing
 server down=1; sh_ am force-stop $PKG; open --ez fixedDates true; shot offline 8
+# on a busy machine Android 16's task bar is now and then slow to go; one that stays is a changed picture
+for _ in 1 2 3 4 5; do java android/test/ShotDiff.java "$WANT/offline.png" "$OUT/offline.png" "$OUT/x.png" >/dev/null 2>&1 && break; shot offline 3; done
 calm
 server down=0; config 0.4 3600 ''; panel settings streaming; calm
 

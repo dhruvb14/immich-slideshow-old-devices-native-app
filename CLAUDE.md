@@ -20,6 +20,16 @@ place to find out. This includes the screenshot tests.
   (`x86_64` on an Intel computer). `android/test/versions` lists the ones needed; keep
   it the same as in `.github/workflows/tests.yml`.
 
+## When GitHub adds screenshots to a pull request
+
+A workflow's own commit ("Pictures: ... changed") does not start the tests: they wait for
+the owner to approve them. Do not leave a pull request like that. After each push, when
+the checks have ended, `git pull`; if there is such a commit:
+
+1. Look at each picture in it. A change that was not meant is a mistake to fix, not to keep.
+2. If they are right, push an empty commit, which starts the tests without an approval:
+   `git commit --allow-empty -m "Run the tests with the new pictures" && git push`
+
 ## When GitHub has no Mac free
 
 It cancels a job that waited 15 minutes ("not acquired by Runner"). That is not a
