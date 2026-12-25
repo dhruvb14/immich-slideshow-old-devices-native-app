@@ -2,18 +2,23 @@
 #import "UIKitMini.h"
 #import "Store.h"
 #import "Settings.h"
+#include <sys/stat.h>
+#include <sys/sysctl.h>
 
 #ifndef DATA            /* test/screens.sh has its own */
 #define DATA @"/var/mobile/Library/ImmichFrame"
 #endif
+#define BEAT       DATA @"/heartbeat"
+#define RESTARTING DATA @"/restarting"      /* the remote control ended the app */
 
 NSData *UIImagePNGRepresentation(UIImage *image);
 @interface UIView (Snapshot)
 - (BOOL)drawViewHierarchyInRect:(CGRect)r afterScreenUpdates:(BOOL)u;
 @end
 
-@interface FrameController : UIViewController
+@interface FrameController : UIViewController <RemoteFrame>
 - (instancetype)initWithStore:(Store *)store;
+@property(strong) Remote *remote;
 - (void)start;
 - (void)stop;
 @end
@@ -49,8 +54,11 @@ static UIImage *trimmed(UIImage *raw)
 	NSTimer *_tick, *_next;
 	NSDate *_nextSync, *_awakeUntil, *_barUntil, *_settingsUntil, *_lastSync, *_lastProbe;
 	CGSize _size;
-	BOOL _paused, _loading, _asleep, _running, _again, _syncAgain;
+	BOOL _paused, _loading, _asleep, _running, _syncAgain;
+	int _again;                             /* once this photo is in: 1 the next, 2 the one before */
 	dispatch_queue_t _decode;
+	double _beat, _started, _startedUp;     /* the last sign of life before this start */
+	BOOL _wasInFront, _byRemote;
 }
 
 - (instancetype)initWithStore:(Store *)store
@@ -60,6 +68,13 @@ static UIImage *trimmed(UIImage *raw)
 		_queue = [NSMutableArray new];
 		_shown = [NSMutableArray new];
 		_decode = dispatch_queue_create("decode", DISPATCH_QUEUE_SERIAL);
+		struct stat st;
+		if (!stat(BEAT.fileSystemRepresentation, &st))
+			_beat = st.st_mtime;
+		_wasInFront = [[NSString stringWithContentsOfFile:BEAT encoding:NSUTF8StringEncoding error:NULL] hasPrefix:@"fg"];
+		_byRemote = !unlink(RESTARTING.fileSystemRepresentation);
+		_started = [NSDate date].timeIntervalSince1970;
+		_startedUp = [NSProcessInfo processInfo].systemUptime;
 	}
 	return self;
 }
@@ -195,7 +210,7 @@ static UIImage *trimmed(UIImage *raw)
 	NSDate *now = [NSDate date];
 
 	/* on the main thread on purpose: a hung app stops beating */
-	[@"fg" writeToFile:DATA @"/heartbeat" atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+	[@"fg" writeToFile:BEAT atomically:YES encoding:NSUTF8StringEncoding error:NULL];
 
 	if (_barUntil && [now compare:_barUntil] > 0)
 		[self hideBar];
@@ -222,6 +237,7 @@ static UIImage *trimmed(UIImage *raw)
 		[_store probe:^{ self->_nextSync = nil; }];
 	}
 	[self updateOffline];
+	[_remote start];        /* iOS can take the port away */
 	if (!_asleep && !_paused && !_loading && !_next.isValid)
 		[self show:0];
 	[self snapshotIfAsked];
@@ -383,8 +399,9 @@ static UIImage *trimmed(UIImage *raw)
 		old.image = nil;        /* one photo in memory between slides */
 		self->_loading = NO;
 		if (self->_again) {
-			self->_again = NO;
-			return [self show:0];
+			int back = self->_again == 2;
+			self->_again = 0;
+			return [self show:back];
 		}
 		[self schedule];
 	}];
@@ -461,11 +478,17 @@ static UIImage *trimmed(UIImage *raw)
 	[_shown removeAllObjects];
 	if (![_store countForSize:_size])
 		_front.image = nil;
-	if (_loading)
-		_again = YES;
-	else
-		[self show:0];
+	[self soon:1];
 	[self updateMessage];
+}
+
+/* 1: the next, 2: the one before; also when another one is just coming in */
+- (void)soon:(int)which
+{
+	if (_loading)
+		_again = which;
+	else
+		[self show:which == 2];
 }
 
 - (void)pickAlbum
@@ -489,6 +512,12 @@ static UIImage *trimmed(UIImage *raw)
 	[self presentViewController:a animated:YES completion:nil];
 }
 
+- (void)syncNow
+{
+	_syncAgain = _store.syncing;
+	[self sync];
+}
+
 - (void)openSettings
 {
 	if (self.presentedViewController)
@@ -496,10 +525,8 @@ static UIImage *trimmed(UIImage *raw)
 	[self hideBar];
 	_settingsUntil = [NSDate dateWithTimeIntervalSinceNow:600];
 	SettingsController *s = [[SettingsController alloc] initWithStore:_store];
-	s.syncNow = ^{
-		self->_syncAgain = self->_store.syncing;
-		[self sync];
-	};
+	s.remote = _remote;
+	s.syncNow = ^{ [self syncNow]; };
 	s.closed = ^{           /* or a mix opened on top of it: the time limit stays */
 		[self albumChanged];
 		self->_nextSync = nil;
@@ -507,6 +534,70 @@ static UIImage *trimmed(UIImage *raw)
 	UINavigationController *n = [[UINavigationController alloc] initWithRootViewController:s];
 	n.modalPresentationStyle = UIModalPresentationFormSheet;
 	[self presentViewController:n animated:YES completion:nil];
+}
+
+#pragma mark remote control
+
+- (NSDictionary *)remoteState
+{
+	NSArray *p = [_front.image ? _shown.lastObject : nil pathComponents];
+	NSString *sid = p.count > 3 ? p[p.count - 3] : @"";
+	int mib[2] = {CTL_KERN, KERN_BOOTTIME};
+	struct timeval boot = {0};
+	size_t n = sizeof boot;
+	sysctl(mib, 2, &boot, &n, NULL, 0);
+	NSDictionary *ended = lastEnd(_beat, _wasInFront, _byRemote, boot.tv_sec, _started, @"/var/log/immichframe-keeper.log", @"/var/mobile/Library/Logs/CrashReporter");
+	return @{@"version": [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"",
+		 @"system": [@"iOS " stringByAppendingString:[UIDevice currentDevice].systemVersion],
+		 @"started": iso(_started), @"uptime": @(floor([NSProcessInfo processInfo].systemUptime - _startedUp)), @"ended": ended ?: [NSNull null],
+		 @"onScreen": _running ? @YES : @NO, @"paused": _paused ? @YES : @NO, @"night": _asleep ? @YES : @NO,
+		 @"photo": p.count > 3 ? @{@"id": [p.lastObject stringByDeletingPathExtension], @"source": sid} : [NSNull null]};
+}
+
+- (NSString *)press:(NSString *)button
+{
+	BOOL next = [button isEqual:@"next"], pause = [button isEqual:@"pause"];
+	if (!_running)
+		return @"the frame is not on screen";
+	if (next || [button isEqual:@"previous"]) {
+		if (_asleep)
+			return @"the screen is black for the night";
+		if (![_store countForSize:_size])
+			return @"there are no photos yet";
+		if (!next && _shown.count < 2)
+			return @"there is no photo before this one";
+		[self soon:next ? 1 : 2];
+	} else if (pause || [button isEqual:@"resume"]) {
+		if (_paused != pause)
+			[self togglePause];
+	} else if ([button isEqual:@"check"]) {
+		[self syncNow];
+	} else if ([button isEqual:@"album"]) {
+		[self albumChanged];
+	} else {        /* settings: as when their screen is closed, which shows the old ones */
+		if ([self.presentedViewController isKindOfClass:[UINavigationController class]])
+			[self dismissViewControllerAnimated:NO completion:nil];
+		else
+			[self albumChanged];
+		[self syncNow];
+	}
+	return nil;
+}
+
+/* the background job opens the app again, unless it was told to wait */
+- (NSString *)cannotRestart
+{
+	if (access("/Library/LaunchDaemons/org.immichframe.keeper.plist", F_OK))
+		return @"the background job that opens the app again is not installed";
+	if ([NSString stringWithContentsOfFile:DATA @"/pause-until" encoding:NSUTF8StringEncoding error:NULL].doubleValue > [NSDate date].timeIntervalSince1970)
+		return @"the frame was told to stay away for a while, and would not come back before that";
+	return nil;
+}
+
+- (void)restart
+{
+	[@"" writeToFile:RESTARTING atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+	_exit(0);
 }
 
 /* For looking at the frame from a computer: `echo screen > snapshot-request`
@@ -525,6 +616,13 @@ static UIImage *trimmed(UIImage *raw)
 	if ([what hasPrefix:@"bar"] && _bar.hidden)
 		return [self tapped];
 	BOOL albums = [what hasPrefix:@"albums"], mix = [what hasPrefix:@"mix"], storage = [what hasPrefix:@"storage"], sheet = albums || mix || storage || [what hasPrefix:@"settings"];
+	SEL section = storage ? @selector(showStorage) : NULL;
+#ifdef SCREENS                  /* only there: it has the token on it */
+	if ([what hasPrefix:@"remote"]) {
+		sheet = YES;
+		section = @selector(showRemote);
+	}
+#endif
 	if (sheet && !self.presentedViewController) {
 		if (albums)
 			[self pickAlbum];
@@ -534,8 +632,8 @@ static UIImage *trimmed(UIImage *raw)
 		if (!albums)    /* it comes and goes */
 			((UITableViewController *)((UINavigationController *)self.presentedViewController).viewControllers[0]).tableView.showsVerticalScrollIndicator = NO;
 #endif
-		if (storage)
-			[(SettingsController *)((UINavigationController *)self.presentedViewController).viewControllers[0] performSelector:@selector(showStorage) withObject:nil afterDelay:1];
+		if (section)
+			[(SettingsController *)((UINavigationController *)self.presentedViewController).viewControllers[0] performSelector:section withObject:nil afterDelay:1];
 		if (mix)
 			[(SettingsController *)((UINavigationController *)self.presentedViewController).viewControllers[0] editMix:nil];
 		return;         /* taken at the next tick, when it is up */
@@ -566,6 +664,11 @@ static UIImage *trimmed(UIImage *raw)
 	Store *store = [[Store alloc] initWithFolder:DATA];
 	[store log:@"started"];
 	_frame = [[FrameController alloc] initWithStore:store];
+	int port = REMOTE_PORT;
+#ifdef SCREENS
+	port = atoi(getenv("REMOTE_PORT") ?: "0");
+#endif
+	_frame.remote = [[Remote alloc] initWithStore:store frame:_frame port:port];
 	self.window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
 	self.window.rootViewController = _frame;
 	[self.window makeKeyAndVisible];
@@ -576,7 +679,8 @@ static UIImage *trimmed(UIImage *raw)
 - (void)applicationDidEnterBackground:(id)app
 {
 	[_frame stop];
-	[@"bg" writeToFile:DATA @"/heartbeat" atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+	[_frame.remote stop];           /* until it is in front again: iOS lets nothing run */
+	[@"bg" writeToFile:BEAT atomically:YES encoding:NSUTF8StringEncoding error:NULL];
 }
 - (void)applicationWillEnterForeground:(id)app
 {

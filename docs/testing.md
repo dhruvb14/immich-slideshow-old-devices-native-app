@@ -8,10 +8,11 @@ limits it to those Android versions.
 |---|---|
 | Settings, syncing, albums, storage limit, streaming ahead, offline | `test/run.sh`, on a Mac against a fake server (`test/server.py`) |
 | The same for Android | `android/test/run.sh`, on any computer |
+| Remote control, over the network | in both of these: `test/remote.py` sends the same requests to each app's own server |
 | Compiles for the iPad | `./build.sh` |
 | Screens look as before | `test/screens.sh`, in a simulator |
 | Android: compiles | `android/build.sh` |
-| Android: screens look as before, taps and swipes work | `android/test/device.sh`, in an emulator |
+| Android: screens look as before, taps, swipes and the remote control work | `android/test/device.sh`, in an emulator |
 | Android: comes back after a crash, a hang, a kill, a restart | `android/test/device.sh staying` |
 | Screens on the real device | `./snapshot.sh IPAD_IP [settings\|storage\|albums\|mix]` |
 

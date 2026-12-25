@@ -1,4 +1,5 @@
 #import "Store.h"
+#import "Remote.h"
 #include "bars.h"
 static int bad;
 #define OK(c, ...) do { if (c) printf("ok   "); else { printf("FAIL "); bad++; } printf(__VA_ARGS__); puts(""); } while (0)
@@ -174,6 +175,27 @@ int main(int c, char **v) { @autoreleasepool {
 	NSString *mid = s.showing;
 	s = [[Store alloc] initWithFolder:hand];
 	OK([s.showing isEqual:mid] && s.mixes[0].sids.count == 2, "the same after a restart");
+	{ NSArray *r = @[@"a", @(READING)], *w = @[@"a", @(WRONG)], *g = @[@"a", @(GOOD)], *o = @[@"b", @(READING)], *v = @[@"b", @(WRONG)], *k = @[@"b", @(GOOD)];
+	OK(makesRoom(@[], @"a") == -1 && makesRoom(@[g, g, g], @"a") == -1 && makesRoom(@[g, g, g, g], @"b") == -1, "connections: room");
+	OK(makesRoom(@[g, r, w, r], @"a") == 1 && makesRoom(@[g, g, w, g], @"a") == -2, "4 for each address: its oldest that has not said who it is goes, or the new one");
+	OK(makesRoom(@[k, v, o, w, g, r, g, k], @"c") == 2 && makesRoom(@[k, v, v, w, g, g, g, k], @"c") == 1 && makesRoom(@[k, k, k, k, g, g, g, g], @"c") == -2, "8 in all: the same, then one with a wrong token, never one with the right one"); }
+	NSString *logs = [dir stringByAppendingString:@"-ends"], *klog = [logs stringByAppendingPathComponent:@"keeper.log"];
+	[[NSFileManager defaultManager] createDirectoryAtPath:logs withIntermediateDirectories:YES attributes:nil error:NULL];
+#define WHY(remote, boot) lastEnd(1000000, YES, remote, boot, 1000060, klog, logs)[@"why"]
+	OK(!lastEnd(0, YES, NO, 1, 2, klog, logs) && [WHY(NO, 1) isEqual:@"unknown"] && [WHY(YES, 1) isEqual:@"remote"] && [WHY(NO, 1000010) isEqual:@"reboot"], "why it ended: the first start, unknown, asked to, a restart");
+	NSDateFormatter *df = [NSDateFormatter new];
+	df.dateFormat = @"yyyy-MM-dd HH:mm:ss";
+	[[[df stringFromDate:[NSDate dateWithTimeIntervalSince1970:900000]] stringByAppendingString:@": no beat for 60 s"] writeToFile:klog atomically:YES encoding:4 error:NULL];
+	OK([WHY(NO, 1) isEqual:@"unknown"], "a hang long ago is not it");
+	[[[df stringFromDate:[NSDate dateWithTimeIntervalSince1970:1000050]] stringByAppendingString:@": no beat for 60 s"] writeToFile:klog atomically:YES encoding:4 error:NULL];
+	OK([WHY(NO, 1) isEqual:@"hang"], "a hang");
+	[[NSFileManager defaultManager] removeItemAtPath:klog error:NULL];
+	for (NSString *f in @[@"JetsamEvent-x.ips", @"ImmichFrame_x.ips"]) {
+		NSString *path = [logs stringByAppendingPathComponent:f];
+		[@"x" writeToFile:path atomically:YES encoding:4 error:NULL];
+		[[NSFileManager defaultManager] setAttributes:@{NSFileModificationDate: [NSDate dateWithTimeIntervalSince1970:1000002]} ofItemAtPath:path error:NULL];
+		OK([WHY(NO, 1) isEqual:[f hasPrefix:@"J"] ? @"memory" : @"crash"], "out of memory, a crash");
+	}
 	printf("%d failed\n", bad);
 	return bad != 0;
 } }

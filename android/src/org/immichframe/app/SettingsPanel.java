@@ -5,6 +5,7 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.Typeface;
 import android.provider.Settings;
 import android.widget.TextView;
 import java.text.SimpleDateFormat;
@@ -15,7 +16,8 @@ import java.util.Locale;
 
 /** As src/Settings.m does for iOS. */
 final class SettingsPanel extends Panel {
-    private TextView storageRow;
+    private TextView storageRow, remoteRow;
+    private boolean sure;                       /* about a new token */
     private final Runnable limitSet, build = this::rebuild;
 
     SettingsPanel(FrameActivity f) {
@@ -48,13 +50,43 @@ final class SettingsPanel extends Panel {
         return false;
     }
 
-    void toStorage() {
+    void scrollTo(boolean storage) {
         scroll.postDelayed(() -> {
             int[] row = new int[2], top = new int[2];
-            storageRow.getLocationInWindow(row);
+            (storage ? storageRow : remoteRow).getLocationInWindow(row);
             scroll.getLocationInWindow(top);
             scroll.scrollBy(0, row[1] - top[1] - dp(48));
         }, 600);
+    }
+
+    /* to be read off the screen */
+    private void code(String s, String what) {
+        TextView t = row(s, what, null, null);
+        t.setTypeface(Typeface.MONOSPACE);
+        t.setTextSize(14);
+    }
+
+    private void remote() {
+        final Remote r = frame.app().remote;
+        section("Remote control");
+        remoteRow = toggle("Control over the network", r.problem(), r.on(), v -> {
+            r.set(v != 0);
+            sure = false;
+            refresh();
+        }, null);
+        if (r.on()) {
+            String ip = Remote.address();
+            code(Store.fixedDates ? "https://192.0.2.10:8181" : ip == null ? "No network" : "https://" + ip + ":" + Remote.PORT, "Address");
+            code(Store.fixedDates ? "fake-fake-fake-fake-fake-fake-fake" : r.token(), "Token");
+            code(Store.fixedDates ? "sha256//ZmFrZS1mYWtlLWZha2UtZmFrZS1mYWtlLWZha2UtZmE=" : r.pin() == null ? "\u2026" : r.pin(), "Key of this device, for clients to check");
+            row(sure ? "Tap again: the old token stops working" : "New token\u2026", null, null, () -> {
+                if (sure)
+                    r.renew();
+                sure = !sure;
+                rebuild();
+            });
+        }
+        footer("Lets a computer in your home network that has the token control this frame and change its settings. Encrypted with a key made on this device, so programs have to be told to accept that key. For the home network only: never open it to the internet.");
     }
 
     private static String time(double m) { return String.format(Locale.US, "%02d:%02d", (int) m / 60, (int) m % 60); }
@@ -141,6 +173,7 @@ final class SettingsPanel extends Panel {
         footer(home ? "The frame opens after a restart, a crash and with the Home button. To get Android's own home screen back, switch this off."
                 : Keeper.canOpenItself() ? "The frame comes back after a restart or a crash, and 5 minutes after you leave it. As the home screen it is there at once."
                 : "This version of Android does not let an app open itself. As the home screen, the frame opens after a restart and a crash.");
+        remote();
     }
 
     private void pickHome() {

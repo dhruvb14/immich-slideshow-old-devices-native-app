@@ -32,6 +32,7 @@ restart. The same app, with the same screens and settings, for two systems:
 - Storage limit: albums that do not fit are streamed ahead, thousands of photos deep
 - Says so when a server has been away for 15 minutes, unless you turn that off
 - Slide time, crossfade, shuffle, and a black screen at night
+- [Remote control](docs/remote-control.md) for scripts in the home network, encrypted, off unless switched on
 - Portrait and landscape: photos for both are downloaded up front, so turning the
   device needs no server
 
@@ -440,6 +441,16 @@ After 15 minutes without a server a red line says so. The saved photos keep
 playing. For a frame that is meant to be offline, switch off **Show "Server
 offline"** in Settings.
 
+### Control it from another device
+
+| iPad | Android |
+|---|---|
+| <img src="test/screenshots/ios/remote.png" width="300" alt="iPad: Settings with the switch, address, token and key of the remote control"> | <img src="test/screenshots/android-21/remote.png" width="250" alt="Android: Settings with the switch, address, token and key of the remote control"> |
+
+At the end of Settings, **Control over the network** lets a script see what the frame shows,
+page, pause, change the album and every setting. Off unless you switch it on, and for the
+home network only: [docs/remote-control.md](docs/remote-control.md).
+
 ### Leaving the app
 
 - **iPad, and Android 5 to 9:** press Home. The frame opens again by itself after 5
@@ -489,12 +500,14 @@ offline"** in Settings.
 | **iPad** (Objective-C, C) | |
 | `src/Store.m` | settings, cache, syncing |
 | `src/main.m`, `src/Settings.m` | slideshow, settings screen |
+| `src/Remote.m`, `src/Tls.m` | [remote control](docs/remote-control.md), its key and encryption |
 | `src/keeper.c` | `immichframe-keeper`, a root LaunchDaemon that keeps the app on screen |
 | `src/UIKitMini.h`, `stubs/` | the little of UIKit used here, and link stubs |
 | `pkg/` | Info.plist, icon (also Android's), the daemon's plist and entitlements |
 | **Android** (Java, no libraries) | in `android/src/org/immichframe/app/` |
 | `Store.java` | the same as `Store.m` |
 | `FrameActivity.java`, `SettingsPanel.java` | slideshow, settings screen |
+| `Remote.java`, `Identity.java` | the same as `Remote.m` and `Tls.m` |
 | `Keeper.java`, `BootReceiver.java` | notice a hang, and open the app again |
 | `Certs.java` | Let's Encrypt's root for Android before 7.1 |
 
@@ -516,7 +529,7 @@ seconds without a beat, and brings it back 5 minutes after Home.
 Android 10 an alarm does, set a little ahead all the time the app runs.
 
 **Building for Android without Gradle.** `android/build.sh` calls the SDK's own tools
-one after another. No native code, so one APK of about 60 KB fits every processor.
+one after another. No native code, so one APK of about 80 KB fits every processor.
 
 **Building for the iPad without an iOS SDK.** Apple's compiler still emits armv7, but no
 current SDK has it. Foundation's headers come from the macOS SDK, the needed

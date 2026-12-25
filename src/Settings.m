@@ -2,9 +2,9 @@
 
 #define PAUSE_FILE @"/pause-until"
 
-enum { SOURCES, SHOW, STORAGE, SLIDESHOW, SYNC, NIGHT, LEAVE, SECTIONS };
+enum { SOURCES, SHOW, STORAGE, SLIDESHOW, SYNC, NIGHT, LEAVE, REMOTE, SECTIONS };
 /* control tags; a source's switch is SOURCE_TAG + its row */
-enum { T_SECONDS = 1, T_FADE, T_SHUFFLE, T_SYNC, T_NIGHT, T_FROM, T_TO, T_LIMIT, T_OFFLINE, SOURCE_TAG = 1000 };
+enum { T_SECONDS = 1, T_FADE, T_SHUFFLE, T_SYNC, T_NIGHT, T_FROM, T_TO, T_LIMIT, T_OFFLINE, T_REMOTE, SOURCE_TAG = 1000 };
 
 /* Name and sources of one mix */
 @interface MixController : UITableViewController
@@ -101,6 +101,7 @@ enum { T_SECONDS = 1, T_FADE, T_SHUFFLE, T_SYNC, T_NIGHT, T_FROM, T_TO, T_LIMIT,
 @implementation SettingsController {
 	Store *_store;
 	NSMutableDictionary<NSNumber *, UILabel *> *_values;
+	BOOL _sure;             /* about a new token */
 }
 
 - (instancetype)initWithStore:(Store *)store
@@ -127,6 +128,13 @@ enum { T_SECONDS = 1, T_FADE, T_SHUFFLE, T_SYNC, T_NIGHT, T_FROM, T_TO, T_LIMIT,
 - (void)showStorage
 {
 	[self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:STORAGE] atScrollPosition:1 animated:NO];
+}
+- (void)showRemote
+{
+	for (int i = 0; i < 2; i++) {   /* the first time it only guesses how high the rows are */
+		[self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:REMOTE] atScrollPosition:1 animated:NO];
+		[self.tableView layoutIfNeeded];
+	}
 }
 - (void)editMix:(Mix *)mix
 {
@@ -192,7 +200,12 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 		_store.offlineBanner = s.on;
 	else if (s.tag == T_NIGHT)
 		_store.night = s.on;
-	else if (row >= 0 && row < (NSInteger)_store.sources.count) {
+	else if (s.tag == T_REMOTE) {
+		_remote.on = s.on;
+		_sure = NO;
+		[self performSelector:@selector(refresh) withObject:nil afterDelay:0.4];
+		return;
+	} else if (row >= 0 && row < (NSInteger)_store.sources.count) {
 		_store.sources[row].enabled = s.on;
 		if (s.on && self.syncNow)
 			self.syncNow();
@@ -257,6 +270,7 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 	case SLIDESHOW: return 3;
 	case SYNC:      return 3;
 	case NIGHT:     return 3;
+	case REMOTE:    return _remote.on ? 5 : 1;
 	default:        return 1;
 	}
 }
@@ -270,6 +284,7 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 	case SLIDESHOW: return @"Slideshow";
 	case SYNC:      return @"New photos";
 	case NIGHT:     return @"Dark at night";
+	case REMOTE:    return @"Remote control";
 	default:        return @"Use this iPad for something else";
 	}
 }
@@ -284,6 +299,8 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 		return _store.streamingText ?: @"Automatic uses the free space but leaves 2 GB. Albums that do not fit are streamed ahead: a part of each is kept here and replaced as it is shown.";
 	if (s == SYNC)
 		return @"After 15 minutes without a server, a red line at the top says so. Turn it off to use the frame where the server is never available; photos on this iPad keep playing.";
+	if (s == REMOTE)
+		return @"Lets a computer in your home network that has the token control this frame and change its settings. Encrypted with a key made on this device, so programs have to be told to accept that key. For the home network only: never open it to the internet.";
 	if (s == LEAVE)
 		return @"Otherwise the photo frame comes back 5 minutes after you press Home.";
 	return nil;
@@ -332,6 +349,22 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 		if (r == 1)
 			return [self cell:@"From" step:T_FROM value:_store.nightStart from:0 to:1410 by:30];
 		return [self cell:@"Until" step:T_TO value:_store.nightEnd from:0 to:1410 by:30];
+	case REMOTE: {
+		NSString *ip = [Remote address], *token = _remote.token, *pin = _remote.pin ?: @"\u2026", *address = ip ? [NSString stringWithFormat:@"https://%@:%d", ip, REMOTE_PORT] : @"No network";
+#ifdef SCREENS                          /* the same in every picture */
+		address = @"https://192.0.2.10:8181";
+		token = @"fake-fake-fake-fake-fake-fake-fake";
+		pin = @"sha256//ZmFrZS1mYWtlLWZha2UtZmFrZS1mYWtlLWZha2UtZmE=";
+#endif
+		if (r == 0)
+			return [self cell:@"Control over the network" detail:_remote.problem toggle:T_REMOTE on:_remote.on];
+		if (r == 4)
+			return [self cell:_sure ? @"Tap again: the old token stops working" : @"New token\u2026" detail:nil toggle:0 on:NO];
+		UITableViewCell *c = [self cell:r == 1 ? address : r == 2 ? token : pin detail:r == 1 ? @"Address" : r == 2 ? @"Token" : @"Key of this device, for clients to check" toggle:0 on:NO];
+		c.textLabel.font = [UIFont fontWithName:@"Menlo" size:14];
+		c.selectionStyle = UITableViewCellSelectionStyleNone;
+		return c;
+	}
 	default: {
 		time_t until = [self pausedUntil];
 		char when[16];
@@ -372,6 +405,11 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 	} else if (p.section == SYNC && p.row == 1) {
 		if (self.syncNow)
 			self.syncNow();
+		[self refresh];
+	} else if (p.section == REMOTE && p.row == 4) {
+		if (_sure)
+			[_remote renew];
+		_sure = !_sure;
 		[self refresh];
 	} else if (p.section == LEAVE) {
 		NSString *f = [_store.folder stringByAppendingString:PAUSE_FILE];

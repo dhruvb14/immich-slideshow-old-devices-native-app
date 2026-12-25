@@ -34,7 +34,9 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -54,17 +56,21 @@ public class FrameActivity extends Activity {
     private List<String> queue = new ArrayList<>();             /* still to show */
     private final List<String> shown = new ArrayList<>();       /* for going back */
     private int w, h;                           /* photos are cut to this */
-    private boolean running, paused, loading, asleep, again, syncAgain, waiting;
+    private boolean running, paused, loading, asleep, syncAgain, waiting;
+    private int again;                          /* once this photo is in: 1 the next, 2 the one before */
     /* uptime in ms; 0: not set */
     private long nextSync, lastSync, lastProbe, awakeUntil, barUntil, panelUntil, lastSave;
     private final Runnable tick = this::tick, advance = () -> { waiting = false; show(false); };
 
     private static long now() { return SystemClock.elapsedRealtime(); }
+    App app() { return (App) getApplication(); }
+    boolean running() { return running; }
     int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        store = ((App) getApplication()).store;
+        store = app().store;
+        app().screen = this;
         Window win = getWindow();
         int flags = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON;
         if (!lockIsFragile())
@@ -180,11 +186,12 @@ public class FrameActivity extends Activity {
         closePanel();
         if (open.equals("bar")) { hideBar(); tapped(); }
         else if (open.equals("albums")) pickAlbum();
-        else if (open.matches("settings|mix|source|storage")) {
+        else if (open.matches("settings|mix|source|storage|remote")) {
             openSettings();
             if (open.equals("mix")) new MixPanel((SettingsPanel) panel, null).show();
             if (open.equals("source")) new SourcePanel((SettingsPanel) panel, null).show();
-            if (open.equals("storage")) ((SettingsPanel) panel).toStorage();
+            if (open.equals("storage")) ((SettingsPanel) panel).scrollTo(true);
+            if (open.equals("remote")) ((SettingsPanel) panel).scrollTo(false);
         }
     }
 
@@ -277,6 +284,8 @@ public class FrameActivity extends Activity {
 
     @Override protected void onDestroy() {
         super.onDestroy();
+        if (app().screen == this)
+            app().screen = null;
         decoder.shutdown();
     }
 
@@ -311,6 +320,7 @@ public class FrameActivity extends Activity {
             Keeper.expect(this);
         }
         updateOffline();
+        app().remote.start();           /* Android can take the port away */
         if (!asleep && !paused && !loading && !waiting)
             show(false);
     }
@@ -414,9 +424,11 @@ public class FrameActivity extends Activity {
     }
 
     /* also when another one is just coming in */
-    private void showNow() {
-        if (loading) again = true;
-        else show(false);
+    private void showNow() { soon(1); }
+
+    private void soon(int which) {
+        if (loading) again = which;
+        else show(which == 2);
     }
 
     private void show(boolean previous) {
@@ -475,7 +487,7 @@ public class FrameActivity extends Activity {
         if (!running)
             return;
         if (b == null) {                /* deleted meanwhile, or damaged: the next one, soon */
-            again = false;
+            again = 0;
             nextIn(500);
             return;
         }
@@ -499,9 +511,10 @@ public class FrameActivity extends Activity {
             in.setAlpha(1f);
             out.setImageDrawable(null);         /* one photo in memory between slides */
             loading = false;
-            if (again) {
-                again = false;
-                show(false);
+            if (again != 0) {
+                boolean previous = again == 2;
+                again = 0;
+                show(previous);
             } else {
                 nextIn((long) (store.seconds * 1000));
             }
@@ -626,5 +639,54 @@ public class FrameActivity extends Activity {
             }
         };
         open(p, 600000);
+    }
+
+    /* ---- remote control ---- */
+
+    void tell(Map<String, Object> d) {
+        d.put("onScreen", running);
+        d.put("paused", paused);
+        d.put("night", asleep);
+        if (front.getDrawable() != null && !shown.isEmpty()) {
+            File f = new File(shown.get(shown.size() - 1));
+            Map<String, Object> p = new LinkedHashMap<>();
+            p.put("id", f.getName().replaceFirst("\\.jpg$", ""));
+            p.put("source", f.getParentFile().getParentFile().getName());
+            d.put("photo", p);
+        }
+    }
+
+    /** null, or why not */
+    String press(String button) {
+        if (!running && !button.matches("album|settings"))
+            return "the frame is not on screen";
+        switch (button) {
+        case "next": case "previous":
+            if (asleep)
+                return "the screen is black for the night";
+            if (store.countFor(w, h) == 0)
+                return "there are no photos yet";
+            if (button.equals("previous") && shown.size() < 2)
+                return "there is no photo before this one";
+            soon(button.equals("next") ? 1 : 2);
+            break;
+        case "pause": case "resume":
+            if (paused != button.equals("pause"))
+                togglePause();
+            break;
+        case "check":
+            syncNow();
+            break;
+        case "album":
+            albumChanged();
+            break;
+        case "settings":                /* as when their screen is closed, which shows the old ones */
+            if (panel instanceof SettingsPanel)
+                closePanel();
+            else
+                albumChanged();
+            syncNow();
+        }
+        return null;
     }
 }

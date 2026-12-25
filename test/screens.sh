@@ -16,7 +16,7 @@ rm -rf "$OUT" build/sim; mkdir -p "$OUT" "$APP" "$D"
 
 ARCH=$(uname -m)
 xcrun -sdk iphonesimulator clang -target "$ARCH-apple-ios15.0-simulator" -fobjc-arc -fblocks -Os -w -Isrc -DSCREENS -DDATA="@\"$D\"" \
-	src/*.m -framework Foundation -framework UIKit -framework CoreGraphics -o $APP/ImmichFrame
+	src/*.m -framework Foundation -framework UIKit -framework CoreGraphics -framework Security -o $APP/ImmichFrame
 cp pkg/Info.plist pkg/icon.png pkg/icon@2x.png $APP/
 codesign -s - $APP
 clang -fobjc-arc -w test/shotdiff.m -framework Foundation -framework CoreGraphics -framework ImageIO -o build/sim/shotdiff
@@ -30,6 +30,7 @@ xcrun simctl bootstatus "$SIM" -b >/dev/null
 P=$(cat build/sim/port); curl -sf "http://127.0.0.1:$P/set?pictures=1" >/dev/null
 xcrun simctl install "$SIM" $APP
 
+export SIMCTL_CHILD_REMOTE_PORT=$((20000 + RANDOM % 20000))
 U="http://127.0.0.1:$P/frame/?album_id=a1"
 config() {      # config NAME-OF-DEFAULT EXTRA
 	cat > "$D/config.json" <<-J
@@ -55,9 +56,16 @@ shot() {        # shot PANEL FILE
 
 config all ''; start
 start
+shot remote remote-off
+echo '{"on": true, "token": "fake-fake-fake-fake-fake-fake-fake"}' > "$D/remote.json"
 shot screen photo; shot bar bar; shot settings settings; shot storage storage; shot mix mix; shot albums albums
 SIMCTL_CHILD_LANDSCAPE=1 start
 SIMCTL_CHILD_LANDSCAPE=1 shot screen photo-landscape; shot settings settings-landscape
+shot remote remote
+state() { curl -sk -m 10 -X "$1" -H "Authorization: Bearer fake-fake-fake-fake-fake-fake-fake" "https://127.0.0.1:$SIMCTL_CHILD_REMOTE_PORT/api/$2"; }
+photo() { state GET state | tr -d '\n' | sed -n 's/.*"photo" *: *{\([^}]*\)}.*/\1/p'; }
+was=$(photo || true)
+[ -n "$was" ] && state POST next | grep '"ok"' >/dev/null && sleep 1 && [ "$(photo)" != "$was" ] || { echo "the remote control does not answer: $(state GET state)" >&2; exit 1; }
 curl -sf "http://127.0.0.1:$P/set?down=1" >/dev/null
 config A ', "offlineMinutes": 0'; start
 shot screen offline

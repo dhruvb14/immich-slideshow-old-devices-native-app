@@ -197,13 +197,13 @@ class Panel extends Dialog {
         return t;
     }
 
-    void toggle(String name, String detail, boolean on, final Change c, Runnable tap) {
+    TextView toggle(String name, String detail, boolean on, final Change c, Runnable tap) {
         android.widget.Switch s = new android.widget.Switch(getContext());
         s.setChecked(on);
         s.setContentDescription(name);
         s.setPadding(dp(16), dp(6), 0, dp(6));
         s.setOnCheckedChangeListener((v, is) -> c.to(is ? 1 : 0));
-        row(name, detail, s, tap);
+        return row(name, detail, s, tap);
     }
 
     /** minus and plus; holding one goes on, faster with time */
