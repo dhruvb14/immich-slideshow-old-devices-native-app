@@ -63,7 +63,8 @@ final class Store {
 
     /* synchronized (state) guards these */
     private final Map<String, Map<String, Object>> state = new HashMap<>();     /* id -> listed, lastOK, error, missing, quota, cursor */
-    private final Map<String, Set<String>> seen = new HashMap<>();              /* shown in this round */
+    private final Map<String, Set<String>> seen = new HashMap<>();              /* shown in this round, also when no longer here */
+    private String last;                        /* the last one shown, as "id/photo" */
     private final Map<String, Long> down = new HashMap<>();                     /* when it stopped answering */
     private Set<String> live = new HashSet<>();
     private double need, room, used;
@@ -170,7 +171,9 @@ final class Store {
         for (Map.Entry<String, Object> e : map(Json.parse(read(new File(folder, "state.json")))).entrySet())
             if (e.getValue() instanceof Map)
                 state.put(e.getKey(), map(e.getValue()));
-        for (Map.Entry<String, Object> e : map(Json.parse(read(new File(folder, "seen.json")))).entrySet()) {
+        Map<String, Object> old = map(Json.parse(read(new File(folder, "seen.json"))));
+        last = text(old.remove("/last"));
+        for (Map.Entry<String, Object> e : old.entrySet()) {
             Set<String> s = new HashSet<>();
             for (Object o : list(e.getValue()))
                 if (o instanceof String)
@@ -495,10 +498,6 @@ final class Store {
             f.delete();
             unname(id, n, photo);
         }
-        synchronized (state) {
-            if (seen.containsKey(id))
-                seen.get(id).remove(photo);
-        }
         return freed;
     }
 
@@ -517,6 +516,12 @@ final class Store {
         return q instanceof Number ? ((Number) q).intValue() : null;
     }
 
+    /* "id/photo", the same for both orientations */
+    private static String key(String path) {
+        File f = new File(path);
+        return f.getParentFile().getParentFile().getName() + "/" + photo(f);
+    }
+
     /** one of them was on screen: not again until all the others were */
     void shown(String path) {
         File f = new File(path);
@@ -525,6 +530,7 @@ final class Store {
             if (!seen.containsKey(id))
                 seen.put(id, new HashSet<String>());
             seen.get(id).add(photo(f));
+            last = key(path);
             seenChanged = true;
         }
     }
@@ -535,7 +541,14 @@ final class Store {
             for (Source s : sourcesOf(showing())) {
                 Integer q = quota(s.id);
                 Set<String> v = seen.get(s.id);
-                if (q != null && v != null && v.size() * 4 >= Math.max(q, 4))
+                int listed = q == null ? 0 : integer(state.get(s.id).get("listed"));
+                if (q == null || v == null || v.size() * 4 < Math.max(q, 4) || v.size() >= listed)
+                    continue;
+                Set<String> have = photosOf(s.id);
+                int all = have.size();
+                have.retainAll(v);
+                /* and some are neither here nor shown */
+                if (have.size() * 4 >= Math.max(q, 4) && all + v.size() - have.size() < listed)
                     return true;
             }
         }
@@ -566,21 +579,27 @@ final class Store {
         return c;
     }
 
-    /** Cached photos of what is showing, for a screen size, as file paths: those not
-        shown yet in this round.  When there are none, a new round begins with all. */
+    /** Cached photos of what is showing, for a screen size, as file paths, in the order to
+        show them: those not shown yet in this round.  When there are none, a new round
+        begins with all. */
     List<String> photosFor(int w, int h) {
-        List<String> a = photos(w, h, false);
-        if (!a.isEmpty())
-            return a;
-        synchronized (state) {
-            for (Source s : sourcesOf(showing()))
-                if (quota(s.id) == null && seen.remove(s.id) != null)   /* with a quota: they still make room */
-                    seenChanged = true;
+        List<String> a = unseen(w, h);
+        if (a.isEmpty()) {
+            synchronized (state) {
+                for (Source s : sourcesOf(showing()))
+                    if (seen.remove(s.id) != null)
+                        seenChanged = true;
+            }
+            a = unseen(w, h);
         }
-        return photos(w, h, true);
+        if (shuffle)
+            Collections.shuffle(a);
+        if (a.size() > 1 && key(a.get(0)).equals(last))
+            Collections.swap(a, 0, a.size() - 1);
+        return a;
     }
 
-    private List<String> photos(int w, int h, boolean again) {
+    private List<String> unseen(int w, int h) {
         List<String> a = new ArrayList<>();
         for (Source s : sourcesOf(showing())) {
             String n = best(s.id, w, h), cursor = null;
@@ -588,7 +607,7 @@ final class Store {
             synchronized (state) {
                 if (quota(s.id) != null)
                     cursor = text(state.get(s.id).get("cursor"));
-                if (!again && seen.containsKey(s.id))
+                if (seen.containsKey(s.id))
                     all.removeAll(seen.get(s.id));
             }
             for (String i : after(cursor, all))
@@ -756,10 +775,10 @@ final class Store {
         String cursor;                          /* the last new one that came */
     }
 
-    /* With a quota: which photos to have next.  Without: all. */
+    /* With a quota: which photos to have next, none twice in a round.  Without: all. */
     private Work choose(List<String> ids, String id) {
         Work k = new Work();
-        Set<String> have = photosOf(id), shown;
+        Set<String> have = photosOf(id), shown, skip;
         Integer quota;
         String cursor;
         if (ids == null)
@@ -773,6 +792,7 @@ final class Store {
             k.next.addAll(ids);
             return k;
         }
+        skip = new HashSet<>(shown);
         shown.retainAll(have);
         Set<String> unseen = new HashSet<>(have);
         unseen.removeAll(shown);
@@ -793,11 +813,12 @@ final class Store {
             }
             have = photosOf(id);
         }
+        skip.addAll(have);
         k.next.addAll(keep);
         for (String i : after(cursor, ids)) {
             if (k.next.size() >= quota)
                 break;
-            if (have.contains(i))
+            if (skip.contains(i))
                 continue;
             k.next.add(i);
             k.fresh.add(i);
@@ -1010,6 +1031,8 @@ final class Store {
                 continue;
             }
             delete(id, i);
+            if (seen.containsKey(id))
+                seen.get(id).remove(i);
             gone++;
         }
         if (count)
@@ -1149,7 +1172,7 @@ final class Store {
         return ok;
     }
 
-    /* after a sync: what is used now, and which photos were shown */
+    /* after a sync: what is used now */
     private void measure() {
         double sum = 0;
         for (String id : ls(cache))
@@ -1162,14 +1185,19 @@ final class Store {
 
     private void writeSeen() {
         synchronized (state) {
-            if (seenChanged)
-                write("seen.json", seen);
+            if (!seenChanged)
+                return;
+            Map<String, Object> all = new HashMap<>(seen);
+            if (last != null)
+                all.put("/last", last);    /* no source has a slash in its id */
+            write("seen.json", all);
             seenChanged = false;
         }
     }
 
-    /** now and then, not for every photo: flash wears out */
-    void saveSeen() { queue.execute(this::writeSeen); }
+    /** now and then, not for every photo: flash wears out.  Does not wait for a sync, which can
+        take hours. */
+    void saveSeen() { new Thread(this::writeSeen, "seen").start(); }
 
     boolean syncing() { return syncing; }
 
