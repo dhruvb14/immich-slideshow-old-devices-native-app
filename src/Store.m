@@ -24,7 +24,8 @@ NSString *const ShowAll = @"all";
 @implementation Store {
 	/* @synchronized (_state) guards these */
 	NSMutableDictionary *_state;    /* sid -> {listed, lastOK, error, missing, quota, cursor} */
-	NSMutableDictionary<NSString *, NSMutableSet *> *_seen;         /* shown, of sources with a quota */
+	NSMutableDictionary<NSString *, NSMutableSet *> *_seen;         /* shown in this round, also when no longer here */
+	NSString *_last;                /* the last one shown, as "sid/photo" */
 	NSMutableDictionary<NSString *, NSNumber *> *_down;             /* uptime when it stopped answering */
 	NSSet *_live;                   /* sources that are on */
 	double _need, _room, _used;     /* bytes */
@@ -36,6 +37,10 @@ NSString *const ShowAll = @"all";
 	BOOL _overflow, _guessed;
 	dispatch_queue_t _queue;
 	NSURLSession *_session;
+	/* Settings that came over the network: what does not fit in one of these refuses
+	   all.  In a file, the rest still counts. */
+	NSSet *_strict;
+	NSString *_wrong;
 }
 
 - (instancetype)initWithFolder:(NSString *)folder
@@ -58,6 +63,7 @@ NSString *const ShowAll = @"all";
 	[[NSFileManager defaultManager] createDirectoryAtPath:[self path:@"cache"]
 		withIntermediateDirectories:YES attributes:nil error:NULL];
 	[self load];
+	[self take:[self json:@"config.json"] ?: @{}];
 	return self;
 }
 
@@ -87,11 +93,85 @@ NSString *const ShowAll = @"all";
 
 static id kind(id v, Class c) { return [v isKindOfClass:c] ? v : nil; }
 
-static double num(NSDictionary *d, NSString *k, double def, double lo, double hi)
+- (void)wrong:(NSString *)setting why:(NSString *)why
+{
+	if (!_wrong && [_strict containsObject:setting])
+		_wrong = [NSString stringWithFormat:@"%@: %@", setting, why];
+}
+
+static BOOL isBool(id v) { return [v isKindOfClass:[@YES class]]; }
+
+- (double)num:(NSDictionary *)d key:(NSString *)k default:(double)def from:(double)lo to:(double)hi
 {
 	NSNumber *n = kind(d[k], [NSNumber class]);
 	double v = n ? n.doubleValue : def;
+	if (d[k] && (!n || isBool(n) || !(v >= lo && v <= hi)))
+		[self wrong:k why:[NSString stringWithFormat:@"has to be a number from %.0f to %.0f", lo, hi]];
 	return v < lo ? lo : v > hi ? hi : v;
+}
+
+- (int)whole:(NSDictionary *)d key:(NSString *)k default:(double)def from:(double)lo to:(double)hi
+{
+	double v = [self num:d key:k default:def from:lo to:hi];
+	if (v != floor(v))
+		[self wrong:k why:@"has to be a whole number"];
+	return (int)v;
+}
+
+- (BOOL)flag:(NSString *)setting of:(NSDictionary *)d key:(NSString *)k default:(BOOL)def
+{
+	NSNumber *n = kind(d[k], [NSNumber class]);
+	double v = n ? n.doubleValue : def;
+	if (d[k] && (!n || (v != 0 && v != 1)))
+		[self wrong:setting why:[NSString stringWithFormat:@"%@has to be true or false", [setting isEqual:k] ? @"" : [k stringByAppendingString:@" "]]];
+	return v > 0;
+}
+
+/* the entries of sources or mixes */
+- (NSArray<NSDictionary *> *)entries:(NSDictionary *)c of:(NSString *)setting keys:(NSArray *)keys
+{
+	NSMutableArray *a = [NSMutableArray new];
+	if (c[setting] && !kind(c[setting], [NSArray class]))
+		[self wrong:setting why:@"has to be a list"];
+	for (id o in kind(c[setting], [NSArray class])) {
+		NSDictionary *d = kind(o, [NSDictionary class]);
+		if (!d || ![[NSSet setWithArray:d.allKeys] isSubsetOfSet:[NSSet setWithArray:keys]])
+			[self wrong:setting why:[NSString stringWithFormat:@"each has to be {%@}", [keys componentsJoinedByString:@", "]]];
+		if (d)
+			[a addObject:d];
+	}
+	return a;
+}
+
+/* a name, or nil */
+- (NSString *)name:(NSString *)setting of:(NSDictionary *)d
+{
+	NSString *n = kind(d[@"name"], [NSString class]);
+	NSMutableCharacterSet *bad = [NSMutableCharacterSet characterSetWithRange:NSMakeRange(0, 32)];
+	[bad addCharactersInRange:NSMakeRange(127, 1)];
+	if (d[@"name"] && (!n.length || n.length > 200 || [n rangeOfCharacterFromSet:bad].length))
+		[self wrong:setting why:@"a name has to be a text of 1 to 200 characters"];
+	return n;
+}
+
+static BOOL isID(NSString *s)
+{
+	NSCharacterSet *bad = [NSCharacterSet characterSetWithCharactersInString:
+		@"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_"].invertedSet;
+	return s.length && s.length <= 100 && ![s rangeOfCharacterFromSet:bad].length;
+}
+
+/* an id, or nil; had: those there already, a file written by hand may have others */
+- (NSString *)idFor:(NSString *)setting of:(NSDictionary *)d used:(NSMutableSet *)used had:(NSSet *)had
+{
+	NSString *i = kind(d[@"id"], [NSString class]);
+	if (d[@"id"] && (!i || [i isEqual:ShowAll] || !(isID(i) || [had containsObject:i])))
+		[self wrong:setting why:@"an id has to be letters, digits, - and _"];
+	if (i && [used containsObject:i])
+		[self wrong:setting why:@"two have the same id"];
+	if (i)
+		[used addObject:i];
+	return i;
 }
 
 - (NSDictionary *)json:(NSString *)name
@@ -118,65 +198,6 @@ static double num(NSDictionary *d, NSString *k, double def, double lo, double hi
 
 - (void)load
 {
-	NSDictionary *c = [self json:@"config.json"] ?: @{};
-	BOOL fresh = NO;
-
-	for (id o in kind(c[@"sources"], [NSArray class])) {
-		NSDictionary *d = kind(o, [NSDictionary class]);
-		NSString *url = [Store cleanURL:kind(d[@"url"], [NSString class])];
-		if (!url)
-			continue;
-		Source *s = [Source new];
-		s.url = url;
-		s.name = kind(d[@"name"], [NSString class]) ?: [NSURL URLWithString:url].host;
-		s.sid = kind(d[@"id"], [NSString class]);
-		if (!s.sid.length || [s.sid rangeOfString:@"/"].length || [s.sid hasPrefix:@"."]) {
-			s.sid = [NSUUID UUID].UUIDString;
-			fresh = YES;
-		}
-		s.enabled = num(d, @"enabled", 1, 0, 1) != 0;
-		[_sources addObject:s];
-	}
-	for (id o in kind(c[@"mixes"], [NSArray class])) {
-		NSDictionary *d = kind(o, [NSDictionary class]);
-		Mix *m = [Mix new];
-		m.mid = kind(d[@"id"], [NSString class]);
-		m.name = kind(d[@"name"], [NSString class]) ?: @"Mix";
-		NSMutableArray *sids = [NSMutableArray new];
-		for (id i in kind(d[@"sources"], [NSArray class]))
-		{
-			NSString *sid = [self sourceFor:kind(i, [NSString class])].sid;
-			if (sid && ![sids containsObject:sid])
-				[sids addObject:sid];
-		}
-		m.sids = sids;
-		if (d && !m.mid.length) {
-			m.mid = [NSUUID UUID].UUIDString;
-			fresh = YES;
-		}
-		if (m.mid.length && sids.count)
-			[_mixes addObject:m];
-	}
-	_showDefault = kind(c[@"show"], [NSString class]) ?: ShowAll;
-	if (![_showDefault isEqual:ShowAll] && ![self source:_showDefault] && ![self mix:_showDefault]) {
-		NSString *named = [self sourceFor:_showDefault].sid;
-		for (Mix *m in _mixes)
-			if (!named && [m.name isEqual:_showDefault])
-				named = m.mid;
-		_showDefault = named ?: ShowAll;
-		fresh = YES;
-	}
-	_seconds = num(c, @"seconds", 10, 3, 3600);
-	_fade = num(c, @"fade", 1, 0, 5);
-	_syncMinutes = num(c, @"syncMinutes", 15, 5, 1440);
-	_limitMB = num(c, @"limitMB", 0, 0, 1e7);
-	_offlineBanner = num(c, @"offlineBanner", 1, 0, 1) != 0;
-	_offlineMinutes = num(c, @"offlineMinutes", 15, 0, 1440);
-	_shuffle = num(c, @"shuffle", 1, 0, 1) != 0;
-	_night = num(c, @"night", 0, 0, 1) != 0;
-	_nightStart = num(c, @"nightStart", 22 * 60, 0, 1439);
-	_nightEnd = num(c, @"nightEnd", 7 * 60, 0, 1439);
-
 	_state = [NSMutableDictionary new];
 	NSDictionary *st = [self json:@"state.json"];
 	for (NSString *k in st)
@@ -186,6 +207,125 @@ static double num(NSDictionary *d, NSString *k, double def, double lo, double hi
 	for (NSString *k in seen)
 		if (kind(seen[k], [NSArray class]))
 			_seen[k] = [NSMutableSet setWithArray:seen[k]];
+	_last = kind(seen[@"/last"], [NSString class]);
+}
+
+- (NSString *)change:(NSDictionary *)some
+{
+	NSMutableDictionary *c = [self.settings mutableCopy], *was = [NSMutableDictionary new];
+	for (Source *s in _sources)
+		was[s.sid] = s.url;
+	for (NSString *k in some)
+		if (!c[k])
+			return [@"there is no setting " stringByAppendingString:isID(k) && k.length <= 40 ? k : @"with that name"];
+	[c addEntriesFromDictionary:some];
+	_strict = [NSSet setWithArray:some.allKeys];
+	[self take:c];
+	_strict = nil;
+	if (_wrong)
+		return _wrong;
+	for (Source *s in [_sources copy]) {
+		NSString *old = was[s.sid], *url = s.url;
+		if (old && ![old isEqual:url]) {        /* other photos: a cache of its own */
+			s.url = old;
+			[self moveSource:s to:url];
+		}
+	}
+	if (some[@"show"])
+		self.showNow = nil;
+	[self save];
+	return nil;
+}
+
+/* Takes over settings as config.json has them; nothing, when one in _strict is wrong. */
+- (void)take:(NSDictionary *)c
+{
+	NSArray *hadSources = [_sources copy], *hadMixes = [_mixes copy];
+	NSString *hadDefault = _showDefault;
+	NSMutableSet *used = [NSMutableSet new];
+	NSSet *had = [NSSet setWithArray:[[hadSources valueForKey:@"sid"] arrayByAddingObjectsFromArray:[hadMixes valueForKey:@"mid"]]];
+	BOOL fresh = NO;
+
+	_wrong = nil;
+	[_sources removeAllObjects];
+	[_mixes removeAllObjects];
+	for (NSDictionary *d in [self entries:c of:@"sources" keys:@[@"id", @"name", @"url", @"enabled"]]) {
+		NSString *url = [Store cleanURL:kind(d[@"url"], [NSString class])];
+		if (!url) {
+			[self wrong:@"sources" why:@"each needs a url that begins with https:// or http://"];
+			continue;
+		}
+		Source *s = [Source new];
+		s.url = url;
+		s.name = [self name:@"sources" of:d] ?: [NSURL URLWithString:url].host;
+		s.sid = [self idFor:@"sources" of:d used:used had:had];
+		if (!s.sid.length || [s.sid rangeOfString:@"/"].length || [s.sid hasPrefix:@"."]) {
+			s.sid = [NSUUID UUID].UUIDString;
+			fresh = YES;
+		}
+		s.enabled = [self flag:@"sources" of:d key:@"enabled" default:YES];
+		[_sources addObject:s];
+	}
+	for (NSDictionary *d in [self entries:c of:@"mixes" keys:@[@"id", @"name", @"sources"]]) {
+		Mix *m = [Mix new];
+		m.mid = [self idFor:@"mixes" of:d used:used had:had];
+		m.name = [self name:@"mixes" of:d] ?: @"Mix";
+		NSMutableArray *sids = [NSMutableArray new];
+		for (id i in kind(d[@"sources"], [NSArray class])) {
+			NSString *sid = [self sourceFor:kind(i, [NSString class])].sid;
+			if (!sid)
+				[self wrong:@"mixes" why:@"one names a source that is not there"];
+			else if (![sids containsObject:sid])
+				[sids addObject:sid];
+		}
+		m.sids = sids;
+		if (!m.mid.length) {
+			m.mid = [NSUUID UUID].UUIDString;
+			fresh = YES;
+		}
+		if (sids.count)
+			[_mixes addObject:m];
+		else
+			[self wrong:@"mixes" why:@"each needs at least one source"];
+	}
+	_showDefault = kind(c[@"show"], [NSString class]);
+	if (!_showDefault) {
+		if (c[@"show"])
+			[self wrong:@"show" why:@"has to be the id or name of an album or mix, or all"];
+		_showDefault = ShowAll;
+	}
+	if (![_showDefault isEqual:ShowAll] && ![self source:_showDefault] && ![self mix:_showDefault]) {
+		NSString *named = [self sourceFor:_showDefault].sid;
+		for (Mix *m in _mixes)
+			if (!named && [m.name isEqual:_showDefault])
+				named = m.mid;
+		if (!named)
+			[self wrong:@"show" why:@"there is no such album or mix"];
+		_showDefault = named ?: ShowAll;
+		fresh = YES;
+	}
+	double seconds = [self num:c key:@"seconds" default:10 from:3 to:3600], fade = [self num:c key:@"fade" default:1 from:0 to:5];
+	double limit = [self num:c key:@"limitMB" default:0 from:0 to:1e7], offline = [self num:c key:@"offlineMinutes" default:15 from:0 to:1440];
+	int every = [self whole:c key:@"syncMinutes" default:15 from:5 to:1440];
+	int from = [self whole:c key:@"nightStart" default:22 * 60 from:0 to:1439], to = [self whole:c key:@"nightEnd" default:7 * 60 from:0 to:1439];
+	BOOL banner = [self flag:@"offlineBanner" of:c key:@"offlineBanner" default:YES];
+	BOOL shuffle = [self flag:@"shuffle" of:c key:@"shuffle" default:YES], night = [self flag:@"night" of:c key:@"night" default:NO];
+	if (_wrong) {           /* as if nothing had come */
+		[_sources setArray:hadSources];
+		[_mixes setArray:hadMixes];
+		_showDefault = hadDefault;
+		return;
+	}
+	_seconds = seconds;
+	_fade = fade;
+	_syncMinutes = every;
+	_limitMB = limit;
+	_offlineBanner = banner;
+	_offlineMinutes = offline;
+	_shuffle = shuffle;
+	_night = night;
+	_nightStart = from;
+	_nightEnd = to;
 	[self updateLive];
 	if (fresh)
 		[self save];
@@ -202,19 +342,24 @@ static double num(NSDictionary *d, NSString *k, double def, double lo, double hi
 
 - (BOOL)isLive:(NSString *)sid { @synchronized (_state) { return [_live containsObject:sid]; } }
 
-- (void)save
+- (NSDictionary *)settings
 {
-	[self updateLive];
 	NSMutableArray *a = [NSMutableArray new];
 	for (Source *s in _sources)
 		[a addObject:@{@"id": s.sid, @"name": s.name, @"url": s.url, @"enabled": @(s.enabled)}];
 	NSMutableArray *mixes = [NSMutableArray new];
 	for (Mix *m in _mixes)
 		[mixes addObject:@{@"id": m.mid, @"name": m.name, @"sources": m.sids}];
-	[self write:@{@"sources": a, @"mixes": mixes, @"show": _showDefault ?: ShowAll, @"seconds": @(_seconds), @"fade": @(_fade), @"syncMinutes": @(_syncMinutes),
+	return @{@"sources": a, @"mixes": mixes, @"show": _showDefault ?: ShowAll, @"seconds": @(_seconds), @"fade": @(_fade), @"syncMinutes": @(_syncMinutes),
 		      @"shuffle": @(_shuffle), @"night": @(_night), @"nightStart": @(_nightStart),
 		      @"nightEnd": @(_nightEnd), @"limitMB": @(_limitMB),
-		      @"offlineBanner": @(_offlineBanner), @"offlineMinutes": @(_offlineMinutes)} to:@"config.json"];
+		      @"offlineBanner": @(_offlineBanner), @"offlineMinutes": @(_offlineMinutes)};
+}
+
+- (void)save
+{
+	[self updateLive];
+	[self write:self.settings to:@"config.json"];
 }
 
 - (BOOL)isNightAt:(NSDate *)date
@@ -425,7 +570,6 @@ static NSString *sizeName(CGSize s) { return [NSString stringWithFormat:@"%dx%d"
 		[fm removeItemAtPath:p error:NULL];
 		@synchronized (_names) { [_names[[sid stringByAppendingFormat:@"/%@", n]] removeObject:i]; }
 	}
-	@synchronized (_state) { [_seen[sid] removeObject:i]; }
 	return freed;
 }
 
@@ -439,18 +583,23 @@ static NSString *sizeName(CGSize s) { return [NSString stringWithFormat:@"%dx%d"
 		}
 }
 
-- (void)shown:(NSString *)path
+/* "sid/photo", the same for both orientations */
+static NSString *key(NSString *path)
 {
 	NSArray *p = path.pathComponents;
-	if (p.count < 4)
+	return p.count < 4 ? nil : [p[p.count - 3] stringByAppendingFormat:@"/%@", path.lastPathComponent.stringByDeletingPathExtension];
+}
+
+- (void)shown:(NSString *)path
+{
+	NSString *k = key(path), *sid = k.stringByDeletingLastPathComponent;
+	if (!k)
 		return;
-	NSString *sid = p[p.count - 3];
 	@synchronized (_state) {
-		if (!_state[sid][@"quota"])
-			return;
 		if (!_seen[sid])
 			_seen[sid] = [NSMutableSet new];
-		[_seen[sid] addObject:path.lastPathComponent.stringByDeletingPathExtension];
+		[_seen[sid] addObject:k.lastPathComponent];
+		_last = k;
 		_seenChanged = YES;
 	}
 }
@@ -460,8 +609,14 @@ static NSString *sizeName(CGSize s) { return [NSString stringWithFormat:@"%dx%d"
 	NSArray *showing = [self sourcesOf:self.showing];
 	@synchronized (_state) {
 		for (Source *s in showing) {
-			NSNumber *q = _state[s.sid][@"quota"];
-			if (q && _seen[s.sid].count * 4 >= MAX(q.unsignedIntegerValue, 4u))
+			NSUInteger q = [_state[s.sid][@"quota"] unsignedIntegerValue], listed = [_state[s.sid][@"listed"] unsignedIntegerValue], n = _seen[s.sid].count;
+			if (!q || n * 4 < MAX(q, 4u) || n >= listed)
+				continue;
+			NSMutableSet *have = [self idsOf:s.sid];
+			NSUInteger all = have.count;
+			[have intersectSet:_seen[s.sid]];
+			/* and some are neither here nor shown */
+			if (have.count * 4 >= MAX(q, 4u) && all + n - have.count < listed)
 				return YES;
 		}
 	}
@@ -498,19 +653,36 @@ static NSArray *after(NSString *cursor, NSArray *ids)
 
 - (NSArray<NSString *> *)photosForSize:(CGSize)size
 {
+	NSMutableArray *a = [self unseenForSize:size];
+	if (!a.count) {
+		@synchronized (_state) {
+			for (Source *s in [self sourcesOf:self.showing])
+				if (_seen[s.sid]) {
+					[_seen removeObjectForKey:s.sid];
+					_seenChanged = YES;
+				}
+		}
+		a = [self unseenForSize:size];
+	}
+	if (_shuffle)
+		for (NSUInteger i = a.count; i > 1; i--)
+			[a exchangeObjectAtIndex:i - 1 withObjectAtIndex:arc4random_uniform((unsigned)i)];
+	if (a.count > 1 && [key(a[0]) isEqual:_last])
+		[a exchangeObjectAtIndex:0 withObjectAtIndex:a.count - 1];
+	return a;
+}
+
+- (NSMutableArray *)unseenForSize:(CGSize)size
+{
 	NSMutableArray *a = [NSMutableArray new];
 	for (Source *s in [self sourcesOf:self.showing]) {
 		NSString *n = [self bestSize:size of:s.sid], *cursor = nil;
 		NSString *dir = [[self cacheOf:s.sid] stringByAppendingPathComponent:n];
-		NSSet *all = [self names:s.sid size:n];
+		NSMutableSet *all = [[self names:s.sid size:n] mutableCopy];
 		@synchronized (_state) {
-			if (_state[s.sid][@"quota"]) {  /* those not shown yet; again from the start when there are none */
+			if (_state[s.sid][@"quota"])
 				cursor = _state[s.sid][@"cursor"];
-				NSMutableSet *fresh = [all mutableCopy];
-				[fresh minusSet:_seen[s.sid] ?: [NSSet set]];
-				if (fresh.count)
-					all = fresh;
-			}
+			[all minusSet:_seen[s.sid] ?: [NSSet set]];
 		}
 		for (NSString *i in _shuffle ? all.allObjects : after(cursor, all.allObjects))
 			[a addObject:[dir stringByAppendingFormat:@"/%@.jpg", i]];
@@ -550,6 +722,44 @@ static NSArray *after(NSString *cursor, NSArray *ids)
 		return [r stringByAppendingFormat:@" \u00b7 checked %s", when];
 	}
 	return [r stringByAppendingString:@" \u00b7 not checked yet"];
+}
+
+/* the time in seconds; null for 0 */
+id iso(double t)
+{
+	char b[32];
+	time_t s = (time_t)t;
+	struct tm tm;
+	if (t <= 0)
+		return [NSNull null];
+	strftime(b, sizeof b, "%Y-%m-%dT%H:%M:%SZ", gmtime_r(&s, &tm));
+	return @(b);
+}
+
+- (NSArray *)sourceStates
+{
+	NSMutableArray *a = [NSMutableArray new];
+	for (Source *s in _sources) {
+		NSUInteger photos = 0;
+		for (NSString *n in [self sizesOf:s.sid])
+			photos = MAX(photos, [self countOf:s.sid size:n]);
+		@synchronized (_state) {
+			NSDictionary *st = _state[s.sid];
+			[a addObject:@{@"id": s.sid, @"name": s.name, @"enabled": s.enabled ? @YES : @NO, @"photos": @(photos),
+				       @"listed": st[@"listed"] ?: [NSNull null], @"checked": iso([st[@"lastOK"] doubleValue]),
+				       @"error": st[@"error"] ?: [NSNull null], @"offline": _down[s.sid] ? @YES : @NO}];
+		}
+	}
+	return a;
+}
+
+- (NSDictionary *)storageState
+{
+	BOOL streaming = self.streaming;
+	@synchronized (_state) {        /* bytes; null: not measured yet */
+		return @{@"used": _room ? @(floor(_used)) : [NSNull null], @"limit": _room ? @(floor(_room)) : [NSNull null],
+			 @"streaming": streaming ? @YES : @NO};
+	}
 }
 
 #pragma mark storage
@@ -645,7 +855,6 @@ static NSString *bytes(double b)
 				want = [st[@"quota"] doubleValue] * one;
 			} else {
 				[st removeObjectsForKeys:@[@"quota", @"cursor"]];
-				[_seen removeObjectForKey:sid];
 			}
 			_state[sid] = st;
 		}
@@ -661,12 +870,12 @@ static NSString *bytes(double b)
 	}
 }
 
-/* With a quota: which photos to have next, and in old those that were shown and
-   can go, one for each new one.  Without: all. */
+/* With a quota: which photos to have next, none twice in a round, and in old those
+   that were shown and can go, one for each new one.  Without: all. */
 - (NSArray *)choose:(NSArray *)ids of:(NSString *)sid fresh:(NSMutableSet *)fresh old:(NSMutableArray *)old
 {
 	NSMutableDictionary *st;
-	NSMutableSet *have = [self idsOf:sid], *seen;
+	NSMutableSet *have = [self idsOf:sid], *seen, *skip;
 	@synchronized (_state) {
 		st = [_state[sid] mutableCopy];
 		seen = [_seen[sid] mutableCopy] ?: [NSMutableSet new];
@@ -675,6 +884,7 @@ static NSString *bytes(double b)
 		return ids ?: @[];
 	NSUInteger quota = [st[@"quota"] unsignedIntegerValue];
 	NSString *cursor = st[@"cursor"];
+	skip = [seen mutableCopy];
 	[seen intersectSet:have];
 	NSMutableSet *unseen = [have mutableCopy];
 	[unseen minusSet:seen];
@@ -700,11 +910,12 @@ static NSString *bytes(double b)
 		}
 		have = [self idsOf:sid];
 	}
+	[skip unionSet:have];
 	NSMutableArray *next = [keep mutableCopy];
 	for (NSString *i in after(cursor, ids ?: @[])) {
 		if (next.count >= quota)
 			break;
-		if ([have containsObject:i])
+		if ([skip containsObject:i])
 			continue;
 		[next addObject:i];
 		[fresh addObject:i];
@@ -884,6 +1095,7 @@ static BOOL isImage(NSData *d)
 		if (c < needed)
 			continue;
 		[self delete:i of:sid];
+		@synchronized (_state) { [_seen[sid] removeObject:i]; }
 		[missing removeObjectForKey:i];
 		gone++;
 	}
@@ -1056,7 +1268,7 @@ static BOOL isImage(NSData *d)
 	return ok;
 }
 
-/* after a sync: what is used now, and which photos were shown */
+/* after a sync: what is used now */
 - (void)measure
 {
 	double used = 0;
@@ -1066,14 +1278,21 @@ static BOOL isImage(NSData *d)
 			files += [self countOf:sid size:n];
 		used += files * [self averageOf:sid];
 	}
+	@synchronized (_state) { _used = used; }
+	[self saveSeen];
+}
+
+- (void)saveSeen
+{
 	@synchronized (_state) {
-		_used = used;
 		if (!_seenChanged)
 			return;
 		_seenChanged = NO;
 		NSMutableDictionary *d = [NSMutableDictionary new];
 		for (NSString *sid in _seen)
 			d[sid] = _seen[sid].allObjects;
+		if (_last)
+			d[@"/last"] = _last;    /* no source has a slash in its id */
 		[self write:d to:@"seen.json"];
 	}
 }

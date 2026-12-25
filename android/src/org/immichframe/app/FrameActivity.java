@@ -33,8 +33,9 @@ import android.widget.TextView;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Calendar;
-import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -54,17 +55,22 @@ public class FrameActivity extends Activity {
     private List<String> queue = new ArrayList<>();             /* still to show */
     private final List<String> shown = new ArrayList<>();       /* for going back */
     private int w, h;                           /* photos are cut to this */
-    private boolean running, paused, loading, asleep, again, syncAgain, waiting;
+    private boolean running, paused, loading, decoding, asleep, syncAgain, waiting;
+    private boolean fresh;                      /* once this photo is in: the first of another album */
+    private int again;                          /* and then so many photos on, or back */
     /* uptime in ms; 0: not set */
     private long nextSync, lastSync, lastProbe, awakeUntil, barUntil, panelUntil, lastSave;
     private final Runnable tick = this::tick, advance = () -> { waiting = false; show(false); };
 
     private static long now() { return SystemClock.elapsedRealtime(); }
+    App app() { return (App) getApplication(); }
+    boolean running() { return running; }
     int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        store = ((App) getApplication()).store;
+        store = app().store;
+        app().screen = this;
         Window win = getWindow();
         int flags = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON;
         if (!lockIsFragile())
@@ -180,12 +186,18 @@ public class FrameActivity extends Activity {
         closePanel();
         if (open.equals("bar")) { hideBar(); tapped(); }
         else if (open.equals("albums")) pickAlbum();
-        else if (open.matches("settings|mix|source|storage|staying")) {
+        else if (open.matches("settings|mix|source|storage|staying|remote|broker|certificate")) {
             openSettings();
             if (open.equals("mix")) new MixPanel((SettingsPanel) panel, null).show();
             if (open.equals("source")) new SourcePanel((SettingsPanel) panel, null).show();
             if (open.equals("storage")) ((SettingsPanel) panel).toStorage();
-            if (open.equals("staying")) ((SettingsPanel) panel).toEnd();
+            if (open.equals("staying")) ((SettingsPanel) panel).toStaying();
+            if (open.matches("broker|certificate")) {
+                BrokerPanel b = new BrokerPanel((SettingsPanel) panel, false);
+                b.show();
+                if (open.equals("certificate")) b.certificate();
+            }
+            if (open.equals("remote")) ((SettingsPanel) panel).toRemote();
         }
     }
 
@@ -229,7 +241,7 @@ public class FrameActivity extends Activity {
         shown.clear();
         nextSync = 0;                   /* photos cut for this orientation */
         if (running)
-            showNow();
+            startOver();
     }
 
     /* Android 8.0 without on-screen buttons: its System UI crashes when anything shows
@@ -255,6 +267,7 @@ public class FrameActivity extends Activity {
         lastSave = now();
         main.removeCallbacks(tick);
         tick();
+        app().mqtt.changed(false);      /* whether it is the home screen now */
         showNow();
     }
 
@@ -278,6 +291,8 @@ public class FrameActivity extends Activity {
 
     @Override protected void onDestroy() {
         super.onDestroy();
+        if (app().screen == this)
+            app().screen = null;
         decoder.shutdown();
     }
 
@@ -312,6 +327,8 @@ public class FrameActivity extends Activity {
             Keeper.expect(this);
         }
         updateOffline();
+        app().remote.start();           /* Android can take the port away */
+        app().mqtt.start();
         if (!asleep && !paused && !loading && !waiting)
             show(false);
     }
@@ -353,6 +370,7 @@ public class FrameActivity extends Activity {
     }
 
     private void storeChanged() {
+        app().mqtt.changed(false);
         updateMessage();
         updateOffline();
         if (panel != null)
@@ -386,17 +404,13 @@ public class FrameActivity extends Activity {
     /* ---- photos ---- */
 
     private String takeNext() {
-        if (queue.isEmpty()) {
+        if (queue.isEmpty())
             queue = store.photosFor(w, h);
-            if (store.shuffle)
-                Collections.shuffle(queue);
-            if (queue.size() > 1 && !shown.isEmpty() && queue.get(0).equals(shown.get(shown.size() - 1)))
-                Collections.swap(queue, 0, queue.size() - 1);
-        }
         while (!queue.isEmpty()) {
             String p = queue.remove(0);
             if (new File(p).exists())           /* or it made room for another */
                 return p;
+            store.drop(p);
         }
         return null;
     }
@@ -416,18 +430,30 @@ public class FrameActivity extends Activity {
 
     /* also when another one is just coming in */
     private void showNow() {
-        if (loading) again = true;
+        if (loading) again = 1;
         else show(false);
+    }
+
+    /* what was shown and pressed before counts no more */
+    private void startOver() {
+        again = 0;
+        fresh = loading;
+        show(false);
     }
 
     private void show(boolean previous) {
         final String path;
 
-        if (loading || asleep || !running)
+        if (loading)
             return;
+        if (asleep || !running) {
+            again = 0;
+            return;
+        }
         stopWaiting();
         if (previous) {
             if (shown.size() < 2) {
+                again = 0;
                 nextIn((long) (store.seconds * 1000));
                 return;
             }
@@ -437,10 +463,11 @@ public class FrameActivity extends Activity {
             path = takeNext();
         }
         if (path == null) {
+            again = 0;
             updateMessage();
             return;
         }
-        loading = true;
+        loading = decoding = true;
         final boolean wide = w > h;
         decoder.execute(() -> {
             final Bitmap b = load(path, wide);
@@ -472,12 +499,17 @@ public class FrameActivity extends Activity {
     }
 
     private void display(Bitmap b, String path) {
-        loading = false;
-        if (!running)
+        loading = decoding = false;
+        if (!running) {
+            again = 0;
             return;
+        }
         if (b == null) {                /* deleted meanwhile, or damaged: the next one, soon */
-            again = false;
-            nextIn(500);
+            if (new File(path).exists())
+                store.shown(path);      /* no memory for it: the round must end all the same */
+            stopWaiting();
+            waiting = true;
+            main.postDelayed(advance, 500);
             return;
         }
         shown.add(path);
@@ -486,7 +518,7 @@ public class FrameActivity extends Activity {
             shown.remove(0);
 
         final ImageView in = back, out = front;
-        long ms = (long) (store.fade * 1000);
+        long ms = fresh || again != 0 ? 0 : (long) (store.fade * 1000);
         in.setImageBitmap(b);
         in.setAlpha(0f);
         front = in;
@@ -500,9 +532,14 @@ public class FrameActivity extends Activity {
             in.setAlpha(1f);
             out.setImageDrawable(null);         /* one photo in memory between slides */
             loading = false;
-            if (again) {
-                again = false;
+            if (fresh) {
+                fresh = false;
+                shown.clear();
                 show(false);
+            } else if (again != 0) {
+                boolean previous = again < 0;
+                again += previous ? 1 : -1;
+                show(previous);
             } else {
                 nextIn((long) (store.seconds * 1000));
             }
@@ -575,6 +612,7 @@ public class FrameActivity extends Activity {
             stopWaiting();
         else
             show(false);
+        app().mqtt.changed(true);
     }
 
     /* another album or mix: from its photos at once */
@@ -583,8 +621,9 @@ public class FrameActivity extends Activity {
         shown.clear();
         if (store.countFor(w, h) == 0)
             front.setImageDrawable(null);
-        showNow();
+        startOver();
         updateMessage();
+        app().mqtt.changed(true);
     }
 
     private void closePanel() {
@@ -627,5 +666,59 @@ public class FrameActivity extends Activity {
             }
         };
         open(p, 600000);
+    }
+
+    /* ---- remote control ---- */
+
+    void tell(Map<String, Object> d) {
+        d.put("onScreen", running);
+        d.put("paused", paused);
+        d.put("night", asleep);
+        if (front.getDrawable() != null && !shown.isEmpty()) {
+            File f = new File(shown.get(shown.size() - 1));
+            Map<String, Object> p = new LinkedHashMap<>();
+            p.put("id", f.getName().replaceFirst("\\.jpg$", ""));
+            p.put("source", f.getParentFile().getParentFile().getName());
+            d.put("photo", p);
+        }
+    }
+
+    /** null, or why not */
+    String press(String button) {
+        if (!running && !button.matches("album|settings"))
+            return "the frame is not on screen";
+        switch (button) {
+        case "next": case "previous":
+            if (asleep)
+                return "the screen is black for the night";
+            if (store.countFor(w, h) == 0)
+                return "there are no photos yet";
+            int step = button.equals("next") ? 1 : -1;
+            /* while another photo comes in, presses wait for it and add up */
+            if (step < 0 && (fresh ? 1 : shown.size() + (decoding ? 1 : 0)) + again < 2)
+                return "there is no photo before this one";
+            if (loading && Math.abs(again + step) > 10)
+                return "10 presses are still waiting";
+            if (loading) again += step;
+            else show(step < 0);
+            break;
+        case "pause": case "resume":
+            if (paused != button.equals("pause"))
+                togglePause();
+            break;
+        case "check":
+            syncNow();
+            break;
+        case "album":
+            albumChanged();
+            break;
+        case "settings":                /* as when their screen is closed, which shows the old ones */
+            if (panel instanceof SettingsPanel)
+                closePanel();
+            else
+                albumChanged();
+            syncNow();
+        }
+        return null;
     }
 }

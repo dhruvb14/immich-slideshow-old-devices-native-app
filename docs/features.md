@@ -56,7 +56,7 @@ ahead** by itself and Settings says so:
   ones, at every check and as soon as a quarter of an album's share was shown.
 - A photo is deleted only when its replacement has arrived. Without a server
   nothing is deleted: the saved ones play, then start over.
-- In time every photo of the album comes by.
+- In time every photo of the album comes by, each once before any comes back.
 
 To have whole albums again, raise the limit or remove the photos of a source.
 Streaming ends by itself when everything fits. Photos of sources that are off
@@ -80,10 +80,16 @@ frame that lives where the server cannot be reached. `offlineMinutes` in
 *Settings > Slideshow:* time per photo, crossfade, shuffle. Without shuffle the
 photos come in a fixed order.
 
-A photo comes back only after all the others of what is showing were shown.
-**Android** remembers this across restarts, turning the device and switching albums.
-**iOS** starts a new round then
-([issue 1](https://github.com/dhruvb14/immich-slideshow-old-devices-native-app/issues/1)).
+A photo comes back only after all the others of what is showing were shown. The app
+remembers which were, per source, also after a restart, turning the device, picking
+another album or closing Settings.
+
+- Photos that arrive during a round still get their turn in it.
+- The last photo of a round is not the first of the next.
+- *Previous* goes back to photos already shown.
+- It is saved once a minute: after a power cut, the last minute may come again.
+- When an album is streamed ahead, the round includes the photos of it that are not
+  here yet. Without a server the saved ones make a round.
 
 ## Dark at night
 
@@ -116,6 +122,20 @@ that and opens the other one at once, by the name Android's own list has for it.
 several others that is the one used before Photo Frame, or Android asks when this is not
 known. *Open another app...* starts with the other home screens, to see one just once.
 
+## Remote control
+
+*Settings > Remote control*, off unless you switch it on. Other devices in the home network
+can then see what the frame shows, page, pause, change the album and the settings, look for
+new photos, restart the app and read its log, over HTTPS with a token:
+[remote-control.md](remote-control.md).
+
+## Home Assistant
+
+*Settings > Home Assistant*, off unless you switch it on. The frame connects to your MQTT broker and
+appears in Home Assistant with its albums to pick from, buttons and a few numbers:
+[remote-control.md](remote-control.md#home-assistant). A broker's self-made certificate can be looked at and
+[trusted](remote-control.md#encryption).
+
 ## Files
 
 **iOS:** in `/var/mobile/Library/ImmichFrame/`
@@ -124,8 +144,10 @@ known. *Open another app...* starts with the other home screens, to see one just
 |---|---|
 | `config.json` | everything in Settings |
 | `state.json` | per source: last check, error, share, place in the album |
-| `seen.json` | photos already shown, while streaming ahead |
+| `seen.json` | per source: photos shown in this round |
 | `cache/<source>/<width>x<height>/<photo>.jpg` | the photos |
 | `app.log` | checks and errors |
+| `remote.json` | the remote control: on or off, its token, key and certificate |
+| `mqtt.json` | Home Assistant: on or off, the broker, its password and the certificate you accepted |
 
 **Android:** the same files in the app's private folder, which Android does not back up.

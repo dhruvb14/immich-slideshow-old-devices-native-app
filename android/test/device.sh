@@ -35,14 +35,23 @@ a install -r build/android/PhotoFrame.apk 2>&1 | grep -q Success || { echo "inst
 open() { sh_ am start -n $PKG/.FrameActivity "$@" >/dev/null; }
 config() {      # config LIMIT-MB SECONDS EXTRA: from nothing, and wait for the photos
 	sh_ pm clear $PKG >/dev/null
-	local u="http://127.0.0.1:$P/frame/?album_id=a1" j
+	local u="http://127.0.0.1:$P/frame/?album_id=a1" j i
 	j='{"sources":[{"name":"Dogs","url":"'$u'&n='${N:-6}'"},{"name":"Humans","url":"'$u'&n='${N:-4}'"}],"mixes":[{"name":"Everyone","sources":["Dogs","Humans"]}],"shuffle":0,"seconds":'$2',"fade":0,"limitMB":'$1$3'}'
-	open --ez fixedDates true --es config "$(printf %s "$j" | base64 | tr -d '\n')"
-	for _ in $(seq 60); do [ "$(sh_ "grep -c listed /data/data/$PKG/files/app.log 2>/dev/null")" = 2 ] && break; sleep 1; done
-	sleep 1
+	j=$(printf %s "$j" | base64 | tr -d '\n'); open --ez fixedDates true --es config "$j"
+	for i in $(seq 60); do
+		[ "$(sh_ "grep -c listed /data/data/$PKG/files/app.log 2>/dev/null")" = 2 ] && { sleep 1; return; }
+		# now and then a start right after "pm clear" comes to nothing
+		if [ $((i % 10)) = 0 ] && ! sh_ ls /data/data/$PKG 2>/dev/null | grep files >/dev/null; then echo "     it did not start: again"; open --ez fixedDates true --es config "$j"; fi
+		sleep 1
+	done
+	echo "FAIL the photos did not come"; bad=1
 }
 shot() { sleep "${2:-2}"; a exec-out screencap -p > "$OUT/$1.png"; }
-panel() { open --es panel "$1"; shot "$2" 3; open --es panel none; }
+panel() {       # once nothing moves: the scroll bar fades out only after a while
+	open --es panel "$1"; shot "$2" 3
+	for _ in $(seq 8); do cp "$OUT/$2.png" "$OUT/x.png"; shot "$2" 1; cmp -s "$OUT/$2.png" "$OUT/x.png" && break; done
+	open --es panel none
+}
 same() { java android/test/ShotDiff.java "$OUT/$1.png" "$OUT/$2.png" "$OUT/x.png" >/dev/null; }
 # These read all of the output: stopping early is an error to "pipefail".
 pid() { { sh_ ps -A 2>/dev/null; sh_ ps; } | awk "/$PKG/ && !p {p = \$2} END {print p}"; }
@@ -50,16 +59,19 @@ calm() { ok "no crash so far" "! sh_ cat /data/data/$PKG/files/app.log | grep -A
 top() { sh_ dumpsys activity activities | grep -E "mFocusedActivity|mResumedActivity|topResumedActivity|ResumedActivity:"; }
 front() { top | grep "${1:-$PKG}/" >/dev/null; }
 within() { local i; for i in $(seq "$1"); do if front && [ "$(pid)" != "${2:-}" ]; then echo "     ($i s)"; return 0; fi; sleep 1; done; return 1; }
-tap() {         # tap TEXT [switch]: on the last thing that starts with it, or on the switch after it
-	local at
-	for _ in 1 2 3 4 5; do
-		at=$(sh_ "cd /data/local/tmp; rm -f ui.xml; uiautomator dump /data/local/tmp/ui.xml > ui.txt 2>&1; cat ui.xml 2>/dev/null" | python3 -c '
+at() {          # at TEXT [switch]: where the last thing is that starts with it, or the switch after it
+	sh_ "cd /data/local/tmp; rm -f ui.xml; uiautomator dump /data/local/tmp/ui.xml > ui.txt 2>&1; cat ui.xml 2>/dev/null" | python3 -c '
 import re, sys, xml.etree.ElementTree as E
 try: all = list(E.fromstring(sys.stdin.read()).iter("node"))
 except E.ParseError: all = []
 at = [i for i, n in enumerate(all) if re.match(sys.argv[1], n.get("text", ""), re.I)][-1:]
 if at and sys.argv[2:]: at = [i for i in range(at[0], len(all)) if all[i].get("checkable") == "true"][:1]
-if at: a, b, c, d = map(int, re.findall(r"\d+", all[at[0]].get("bounds"))); print((a + c) // 2, (b + d) // 2)' "$@")
+if at: a, b, c, d = map(int, re.findall(r"\d+", all[at[0]].get("bounds"))); print((a + c) // 2, (b + d) // 2)' "$@"
+}
+tap() {         # tap TEXT [switch]
+	local at
+	for _ in 1 2 3 4 5; do
+		at=$(at "$@")
 		if [ -n "$at" ]; then sh_ input tap "$at"; sleep 2; return; fi
 		sleep 1
 	done
@@ -167,6 +179,61 @@ N=1 config 1000 3600 ',"offlineMinutes":0'     # one photo: which one is next de
 server down=1; sh_ am force-stop $PKG; open --ez fixedDates true; shot offline 8
 calm
 server down=0; config 0.4 3600 ''; panel settings streaming; calm
+
+# the remote control: nothing listens until its switch is tapped
+F=$(a forward tcp:0 tcp:8181); api() { local m=$1 p=$2; shift 2; curl -sk -m 15 -X "$m" -H "Authorization: Bearer $T" "https://127.0.0.1:$F/api/$p" "$@"; }
+photo() { api GET state | tr -d '\n' | sed -n 's/.*"photo" *: *{\([^}]*\)}.*/\1/p'; }
+config 1000 3600 ''; T=none
+ok "remote control: off at first" "! api GET state >/dev/null && ! sh_ ls /data/data/$PKG/files | grep remote.json >/dev/null"
+open --es panel remote; sleep 3; tap "Control over the network" switch; sleep 4; open --es panel none; panel remote remote; panel broker broker; panel certificate certificate
+ok "the tap on its switch is not lost" "sh_ ls /data/data/$PKG/files | grep remote.json >/dev/null"
+T=$(sh_ cat /data/data/$PKG/files/remote.json | sed -n 's/.*"token": *"\([^"]*\)".*/\1/p' || true)
+for _ in $(seq 20); do was=$(photo || true); [ -n "$was" ] && break; sleep 0.5; done     # none while the first one loads
+ok "switched on: tells what is showing" '[ -n "$was" ]'
+ok "next" "api POST next | grep ok >/dev/null"; sleep 1
+ok "shows another photo" '[ -n "$(photo)" ] && [ "$(photo)" != "$was" ]'
+api POST settings -d '{"fade": 2}' >/dev/null; sleep 6; first=$(photo)
+for _ in 1 2 3; do api POST next >/dev/null; sleep 4; done; last=$(photo)
+for _ in 1 2 3; do api POST previous >/dev/null; done; sleep 8
+ok "three quick presses are three photos" '[ -n "$first" ] && [ "$last" != "$first" ] && [ "$(photo)" = "$first" ]'
+ok "none before the first" "api POST previous | grep 'no photo before' >/dev/null"
+api POST settings -d '{"fade": 0}' >/dev/null; sleep 3
+ok "nothing without the token" '[ "$(T=wrong; api GET state | grep -c version)" = 0 ]'
+M=$OUT/mqtt BROKERS=; trap 'kill $SRV $BROKERS 2>/dev/null' EXIT
+broker() {      # broker FILE [CERTIFICATE KEY]: starts one, and says its port
+	rm -f "$1" "$1".*; python3 test/broker.py "$@" > /dev/null 2>&1 & BROKERS="$BROKERS $!"
+	for _ in $(seq 100); do [ -s "$1.port" ] && break; sleep 0.1; done; sleep 0.2
+}
+heard() { local i; for i in $(seq 40); do grep -E "$1" "$M" >/dev/null 2>&1 && return 0; sleep 0.5; done; return 1; }        # heard PATTERN: soon
+connect() { local p; p=$(cat "$1.port"); a reverse "tcp:$p" "tcp:$p" >/dev/null; api POST mqtt -d "{\"on\": true, \"host\": \"127.0.0.1\", \"port\": $p, \"tls\": $2}" >/dev/null; }
+broker "$M"; connect "$M" false
+ok "Home Assistant: is told of the frame" "heard '^homeassistant/device/photoframe_.*Everyone' && heard '/status online'"
+echo "set/album Everyone" > "$M.do"; ok "shows the mix it picks" "heard '/state .*\"album\": *\"Everyone\"'"
+echo "set/playing OFF" > "$M.do"; ok "pauses" "heard '/state .*\"playing\": *\"OFF\"'"
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=127.0.0.1 -keyout "$OUT/mqtt.key" -out "$OUT/mqtt.crt" 2>/dev/null
+broker "$OUT/mqtts" "$OUT/mqtt.crt" "$OUT/mqtt.key"; connect "$OUT/mqtts" true; sleep 5
+ok "removed from the first broker" "heard '^homeassistant/device/photoframe_[0-9a-f]*/config $'"
+ok "one with a certificate of its own is refused" "api GET mqtt | grep 'not trusted by this device' >/dev/null && [ ! -s '$OUT/mqtts' ]"
+P1=$(openssl x509 -in "$OUT/mqtt.crt" -noout -fingerprint -sha256 | sed 's/.*=//')
+ok "and shown, to compare" 'api GET mqtt | grep -i "\"fingerprint\": *\"$(echo "$P1" | tr -d :)\"" >/dev/null'
+open --es panel certificate; sleep 3; tap "Trust this certificate"; sleep 5; open --es panel none     # it shows an invented one
+ok "accepts the one on the screen, not the one the broker shows" "api GET mqtt | grep '\"accepted\": *\"0123456789abcdef' >/dev/null && api GET mqtt | grep 'has changed' >/dev/null && [ ! -s '$OUT/mqtts' ]"
+api POST mqtt -d "{\"accepted\": \"$P1\"}" >/dev/null; M=$OUT/mqtts
+ok "accepted: connects" "heard '/status online' && api GET mqtt | grep '\"trusted\": *\"accepted\"' >/dev/null"
+api POST mqtt -d '{"accepted": null}' >/dev/null; sleep 5
+ok "forgotten: refused again" "api GET mqtt | grep 'not trusted by this device' >/dev/null"
+api POST mqtt -d '{"on": false}' >/dev/null; rm -f "$OUT"/mqtt*
+open --es panel remote; sleep 3; tap "Control over the network" switch; sleep 2; open --es panel none
+ok "switched off: nothing listens" "! api GET state >/dev/null"
+a forward --remove "tcp:$F" >/dev/null; calm
+# the list is drawn again while it looks for new photos: not under a finger
+open --es panel storage; sleep 3; now=$(at "Check now") it=$(at Shuffle switch) lost=0
+shuffle() { sh_ "grep -o '\"shuffle\":[^,}]*' /data/data/$PKG/files/config.json"; }
+for i in $(seq 15); do
+	was=$(shuffle); sh_ "input tap $now; sleep 0.$((i % 5 + 1)); input swipe $it $it 80; sleep 0.6"
+	[ "$(shuffle)" != "$was" ] || lost=$((lost + 1))
+done
+ok "quick taps in Settings: none of 15 is lost ($lost)" "[ $lost = 0 ]"; open --es panel none; calm
 N=1 config 1000 3600 ''; be_home; panel staying home; calm; sh_ pm disable $PKG/$PKG.Home >/dev/null
 rm -f "$OUT"/x*.png
 

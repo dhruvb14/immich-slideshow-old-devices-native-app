@@ -30,6 +30,9 @@ extern NSString *const StoreChanged;   /* posted on the main thread */
 @property BOOL offlineBanner;
 @property double offlineMinutes;        /* without a server before offlineText says so */
 - (void)save;
+- (NSDictionary *)settings;             /* as config.json has them */
+/* Takes over some settings, as in config.json: all of them, or none.  Returns nil, or what is wrong. */
+- (NSString *)change:(NSDictionary *)some;
 - (BOOL)isNightAt:(NSDate *)date;
 - (Source *)addSourceNamed:(NSString *)name url:(NSString *)url;
 - (void)removeSource:(Source *)source;
@@ -46,10 +49,13 @@ extern NSString *const ShowAll;
 - (NSString *)showing;
 + (NSString *)cleanURL:(NSString *)typed;           /* nil when it is not one */
 
-/* cached photos of what is showing, for a screen size, as file paths */
+/* Cached photos of what is showing, for a screen size, as file paths, in the order to
+   show them: those not shown yet in this round.  When there are none, a new round
+   begins with all. */
 - (NSArray<NSString *> *)photosForSize:(CGSize)size;
 - (NSUInteger)countForSize:(CGSize)size;
-- (void)shown:(NSString *)path;         /* one of them was on screen */
+- (void)shown:(NSString *)path;         /* one of them was on screen: not again until all the others were */
+- (void)saveSeen;                       /* now and then, not for every photo: flash wears out */
 - (void)drop:(NSString *)path;          /* one of them is damaged: fetch it again */
 - (NSString *)statusOf:(Source *)source;
 
@@ -66,6 +72,11 @@ extern NSString *const ShowAll;
 @property(readonly) BOOL syncing;
 - (void)syncForSize:(CGSize)size done:(void (^)(BOOL ok))done;
 - (void)log:(NSString *)line;
+
+/* what the remote control tells: no addresses, those are settings */
+- (NSArray *)sourceStates;
+- (NSDictionary *)storageState;
+id iso(double t);                       /* the time in seconds; null for 0 */
 
 + (NSArray<NSString *> *)photoIDsIn:(NSData *)data; /* manifest or page; nil if neither */
 @end
