@@ -39,7 +39,7 @@ final class CertPanel extends Panel {
         t.setTypeface(Typeface.MONOSPACE);
         t.setTextSize(14);
         if (Cert.refused(all)) {
-            footer("Whoever pretends to be your broker has another fingerprint. Compare it with the one on the broker before you trust it.");
+            footer("Whoever pretends to be your broker has another fingerprint. Compare it with the one on the broker, and only then trust it below.");
             section(null);
             row("Trust this certificate", null, null, () -> accept(print)).setTextColor(BLUE);
             footer("Only exactly this one is trusted, also when it has expired or is for another address.");

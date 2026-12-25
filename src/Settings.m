@@ -142,7 +142,7 @@ enum { T_SECONDS = 1, T_FADE, T_SHUFFLE, T_SYNC, T_NIGHT, T_FROM, T_TO, T_LIMIT,
 		return _c ? certificateFlaw(_c, [NSDate date].timeIntervalSince1970) : nil;
 	if (!certificateRefused(_all))
 		return nil;
-	return s == 1 ? @"Whoever pretends to be your broker has another fingerprint. Compare it with the one on the broker before you trust it."
+	return s == 1 ? @"Whoever pretends to be your broker has another fingerprint. Compare it with the one on the broker, and only then trust it below."
 		: @"Only exactly this one is trusted, also when it has expired or is for another address.";
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)p
