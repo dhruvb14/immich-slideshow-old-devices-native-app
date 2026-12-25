@@ -60,12 +60,14 @@ config all ''; start
 start
 shot remote remote-off
 echo '{"on": true, "token": "fake-fake-fake-fake-fake-fake-fake"}' > "$D/remote.json"
-shot screen photo; shot bar bar; shot settings settings
+start; shot screen photo; shot bar bar; shot settings settings
 start; shot storage storage         # closing Settings goes on to the next photo: begin again
 start; shot mix mix; shot albums albums
 SIMCTL_CHILD_LANDSCAPE=1 start
 SIMCTL_CHILD_LANDSCAPE=1 shot screen photo-landscape; shot settings settings-landscape
-shot remote remote; shot broker broker; shot certificate certificate
+SIMCTL_CHILD_LANDSCAPE=1 start; shot remote remote
+SIMCTL_CHILD_LANDSCAPE=1 start; shot broker broker
+SIMCTL_CHILD_LANDSCAPE=1 start; shot certificate certificate
 state() { local m=$1 p=$2; shift 2; curl -sk -m 10 -X "$m" -H "Authorization: Bearer fake-fake-fake-fake-fake-fake-fake" "https://127.0.0.1:$SIMCTL_CHILD_REMOTE_PORT/api/$p" "$@"; }
 photo() { state GET state | tr -d '\n' | sed -n 's/.*"photo" *: *{\([^}]*\)}.*/\1/p'; }
 for _ in $(seq 20); do was=$(photo || true); [ -n "$was" ] && break; sleep 0.5; done      # none while the first one loads

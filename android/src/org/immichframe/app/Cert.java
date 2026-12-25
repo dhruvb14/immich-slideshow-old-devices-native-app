@@ -242,7 +242,7 @@ final class Cert {
         if (today.compareTo((String) info.get("from")) < 0)
             a.add("It is not valid yet.");
         if (!Boolean.TRUE.equals(info.get("forHost")))
-            a.add("It is for another address.");
+            a.add(((List<?>) info.get("names")).isEmpty() ? "It does not say which address it is for, as many home-made ones." : "It is for another address.");
         if (Boolean.TRUE.equals(info.get("own")))
             a.add("It vouches for itself.");
         return a.isEmpty() ? null : join(a, " ");

@@ -239,7 +239,7 @@ NSString *certificateFlaw(NSDictionary *info, double now)
 	if ([today compare:info[@"from"]] < 0)
 		[a addObject:@"It is not valid yet."];
 	if (![info[@"forHost"] boolValue])
-		[a addObject:@"It is for another address."];
+		[a addObject:[info[@"names"] count] ? @"It is for another address." : @"It does not say which address it is for, as many home-made ones."];
 	if ([info[@"own"] boolValue])
 		[a addObject:@"It vouches for itself."];
 	return a.count ? [a componentsJoinedByString:@" "] : nil;

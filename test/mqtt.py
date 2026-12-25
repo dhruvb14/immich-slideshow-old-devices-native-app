@@ -164,7 +164,7 @@ r = told(c1, c2, c3, c4)
 ok(r[0] == info(c1), "a certificate: who, for what, until when, and its fingerprint")
 ok(r[1] == info(c2, subject="Hall", own=False, forHost=False, names=["a.example", "*.example.org", "192.0.2.20", "2001:db8:0:0:0:0:0:1"], flaw="It is for another address."), "one that somebody else made, for addresses")
 ok(r[2] == info(c3, forHost=False, names=["*.example"], **{"from": "1970-01-01T00:00:00Z"}, until="2027-01-15T08:00:00Z", flaw="It is for another address. It vouches for itself."), "one that ends this second; a star for all of .example is for nobody")
-ok(r[3] == info(c4, subject="XX, Nowhere", issuer="XX, Nowhere", names=[], forHost=False, **{"from": "2027-01-15T08:00:01Z"}, until="9999-12-31T23:59:59Z", flaw="It is not valid yet. It is for another address. It vouches for itself."), "one that begins the next, for no name")
+ok(r[3] == info(c4, subject="XX, Nowhere", issuer="XX, Nowhere", names=[], forHost=False, **{"from": "2027-01-15T08:00:01Z"}, until="9999-12-31T23:59:59Z", flaw="It is not valid yet. It does not say which address it is for, as many home-made ones. It vouches for itself."), "one that begins the next, for no name")
 ok(told(make(ec, hall, ["hall.example"], end="20270115075959Z"))[0]["flaw"] == "It has expired. It vouches for itself.", "one that ended")
 nasty = "a\u202eb\u0000c\nd\u200be\u2066f\u00adg\ufeffh\U000e0041i\u061cj"
 r = told(make(ec, [("CN", nasty), ("O", "x" * 5000), ("OU", b"\xff\xe4", 12), ("OU", b"\x04\x1f\xd8\x00\x20\x2e", 30), ("CN", "\U0001f431")], [nasty, "y" * 3000]), make(ec, [("CN", "n%d" % n) for n in range(300)], ["h%d.example" % n for n in range(999)] + ["hall.example"]))

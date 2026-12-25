@@ -120,7 +120,7 @@ enum { T_SECONDS = 1, T_FADE, T_SHUFFLE, T_SYNC, T_NIGHT, T_FROM, T_TO, T_LIMIT,
 			NSString *names = [_c[@"names"] componentsJoinedByString:@"\n"];
 			int more = [_c[@"more"] intValue];
 			_rows = @[@[[_c[@"subject"] length] ? _c[@"subject"] : @"Nobody", @"Issued to"], @[[_c[@"issuer"] length] ? _c[@"issuer"] : @"Nobody", @"Issued by"],
-				  @[[names.length ? names : @"No address" stringByAppendingString:more ? [NSString stringWithFormat:@"\nand %d more", more] : @""], @"Is for"],
+				  @[[names.length ? names : @"No address given" stringByAppendingString:more ? [NSString stringWithFormat:@"\nand %d more", more] : @""], @"Is for"],
 				  @[certificateDay(_c[@"from"]), @"Valid from"], @[certificateDay(_c[@"until"]), @"Valid until"]];
 		}
 	}

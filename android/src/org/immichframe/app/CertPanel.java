@@ -28,7 +28,7 @@ final class CertPanel extends Panel {
             int more = ((Number) c.get("more")).intValue();
             row(or(c.get("subject"), "Nobody"), "Issued to", null, null);
             row(or(c.get("issuer"), "Nobody"), "Issued by", null, null);
-            row(or(names, "No address") + (more > 0 ? "\nand " + more + " more" : ""), "Is for", null, null);
+            row(or(names, "No address given") + (more > 0 ? "\nand " + more + " more" : ""), "Is for", null, null);
             row(Cert.day((String) c.get("from")), "Valid from", null, null);
             row(Cert.day((String) c.get("until")), "Valid until", null, null);
         }
