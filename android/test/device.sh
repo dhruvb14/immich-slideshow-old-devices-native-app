@@ -35,11 +35,16 @@ a install -r build/android/PhotoFrame.apk 2>&1 | grep -q Success || { echo "inst
 open() { sh_ am start -n $PKG/.FrameActivity "$@" >/dev/null; }
 config() {      # config LIMIT-MB SECONDS EXTRA: from nothing, and wait for the photos
 	sh_ pm clear $PKG >/dev/null
-	local u="http://127.0.0.1:$P/frame/?album_id=a1" j
+	local u="http://127.0.0.1:$P/frame/?album_id=a1" j i
 	j='{"sources":[{"name":"Dogs","url":"'$u'&n='${N:-6}'"},{"name":"Humans","url":"'$u'&n='${N:-4}'"}],"mixes":[{"name":"Everyone","sources":["Dogs","Humans"]}],"shuffle":0,"seconds":'$2',"fade":0,"limitMB":'$1$3'}'
-	open --ez fixedDates true --es config "$(printf %s "$j" | base64 | tr -d '\n')"
-	for _ in $(seq 60); do [ "$(sh_ "grep -c listed /data/data/$PKG/files/app.log 2>/dev/null")" = 2 ] && break; sleep 1; done
-	sleep 1
+	j=$(printf %s "$j" | base64 | tr -d '\n'); open --ez fixedDates true --es config "$j"
+	for i in $(seq 60); do
+		[ "$(sh_ "grep -c listed /data/data/$PKG/files/app.log 2>/dev/null")" = 2 ] && { sleep 1; return; }
+		# now and then a start right after "pm clear" comes to nothing
+		if [ $((i % 10)) = 0 ] && ! sh_ ls /data/data/$PKG 2>/dev/null | grep files >/dev/null; then echo "     it did not start: again"; open --ez fixedDates true --es config "$j"; fi
+		sleep 1
+	done
+	echo "FAIL the photos did not come"; bad=1
 }
 shot() { sleep "${2:-2}"; a exec-out screencap -p > "$OUT/$1.png"; }
 panel() { open --es panel "$1"; shot "$2" 3; open --es panel none; }
