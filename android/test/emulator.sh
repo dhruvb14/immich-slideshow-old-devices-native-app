@@ -14,7 +14,10 @@ printf 'hw.ramSize=2048\nhw.lcd.width=800\nhw.lcd.height=1280\nhw.lcd.density=16
 nohup emulator -avd "frame$API-$PORT" -port "$PORT" -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > build/android/emulator-$PORT.log 2>&1 &
 echo $! > build/android/emulator-$PORT.pid
 for _ in $(seq 150); do
-	[ "$(adb -s emulator-$PORT shell getprop sys.boot_completed 2>/dev/null </dev/null | tr -d '\r')" = 1 ] && { echo "ready: emulator-$PORT"; exit; }
+	r=0     # now and then adb hangs for ever while Android starts
+	up=$(perl -e 'alarm 10; exec @ARGV' adb -s emulator-$PORT shell getprop sys.boot_completed 2>/dev/null </dev/null | tr -d '\r') || r=$?
+	[ "$up" = 1 ] && { echo "ready: emulator-$PORT"; exit; }
+	[ $r != 142 ] || perl -e 'alarm 10; exec @ARGV' adb -s emulator-$PORT reconnect >/dev/null 2>&1 || true
 	sleep 2
 done
 tail -20 build/android/emulator-$PORT.log >&2; exit 1
