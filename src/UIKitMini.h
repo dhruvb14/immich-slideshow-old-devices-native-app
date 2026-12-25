@@ -69,6 +69,7 @@ void UIGraphicsEndImageContext(void);
 @property(readonly, nullable) UIWindow *window;
 - (void)addSubview:(UIView *)v; - (void)bringSubviewToFront:(UIView *)v; - (void)removeFromSuperview;
 - (void)addGestureRecognizer:(UIGestureRecognizer *)g;
++ (void)setAnimationsEnabled:(BOOL)on;
 + (void)animateWithDuration:(NSTimeInterval)d animations:(void (^)(void))a completion:(void (^_Nullable)(BOOL))c;
 @end
 @interface UIImageView : UIView

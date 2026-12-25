@@ -556,6 +556,9 @@ static UIImage *trimmed(UIImage *raw)
 }
 - (BOOL)application:(id)app didFinishLaunchingWithOptions:(NSDictionary *)options
 {
+#ifdef SCREENS
+	[UIView setAnimationsEnabled:NO];       /* no picture of a window halfway up on a slow Mac */
+#endif
 	Store *store = [[Store alloc] initWithFolder:DATA];
 	[store log:@"started"];
 	_frame = [[FrameController alloc] initWithStore:store];
