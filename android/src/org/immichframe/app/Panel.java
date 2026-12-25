@@ -7,10 +7,12 @@ import android.graphics.drawable.RippleDrawable;
 import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.util.DisplayMetrics;
+import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -63,7 +65,14 @@ class Panel extends Dialog {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        LinearLayout all = new LinearLayout(frame), head = new LinearLayout(frame);
+        final DisplayMetrics real = new DisplayMetrics();
+        frame.getWindowManager().getDefaultDisplay().getRealMetrics(real);
+        LinearLayout head = new LinearLayout(frame), all = new LinearLayout(frame) {
+            /* room for Android's bars above and below, there or not, however long the list is */
+            @Override protected void onMeasure(int w, int h) {
+                super.onMeasure(w, MeasureSpec.makeMeasureSpec(Math.min(MeasureSpec.getSize(h), real.heightPixels - dp(80)), MeasureSpec.getMode(h)));
+            }
+        };
         all.setOrientation(LinearLayout.VERTICAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(top(action == null ? "" : "Cancel", this::dismiss), new LinearLayout.LayoutParams(dp(90), dp(56)));
@@ -88,11 +97,17 @@ class Panel extends Dialog {
         DisplayMetrics m = new DisplayMetrics();
         frame.getWindowManager().getDefaultDisplay().getMetrics(m);
         g.setColor(0xfff2f2f7);
-        g.setCornerRadius(dp(10));
+        /* drivers draw round corners differently, too much so for pictures in a test */
+        g.setCornerRadius(Store.fixedDates ? 0 : dp(10));
         win.setBackgroundDrawable(g);
         win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         /* without focus while it opens, or Android's bars come back */
         win.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+        if (Build.VERSION.SDK_INT >= 30) {      /* the same place whether or not Android's bars are there */
+            WindowManager.LayoutParams a = win.getAttributes();
+            a.setFitInsetsTypes(WindowInsets.Type.ime());
+            win.setAttributes(a);
+        }
         super.show();
         win.setLayout(Math.min(dp(560), m.widthPixels - dp(16)), WRAP);
         FrameActivity.hideSystemBars(win);
