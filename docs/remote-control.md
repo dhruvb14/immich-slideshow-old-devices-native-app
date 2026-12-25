@@ -66,7 +66,7 @@ one curl sends nothing.
 | `GET` | `/api/state` | [what it is doing](#state) |
 | `GET` | `/api/settings` | [all settings](#settings) |
 | `POST` | `/api/settings` | changes those you send |
-| `POST` | `/api/next`, `/api/previous` | another photo |
+| `POST` | `/api/next`, `/api/previous` | another photo, [one after the other](#several-presses) |
 | `POST` | `/api/pause`, `/api/resume` | stay on this photo, go on |
 | `POST` | `/api/show` | another album or mix for now, by name or id: `{"album": "Everyone"}`; `{"album": null}` for the default |
 | `POST` | `/api/check` | look for new photos now |
@@ -89,6 +89,14 @@ for. What did not says why: `{"error": "there are no photos yet"}`.
 **Restart** is refused with 409 when the app could not open itself again: on Android 10 and
 newer unless it is [the home screen](features.md#staying-on-screen), on an iPad without the
 background job, or when it was told to stay away for 30 minutes.
+
+### Several presses
+
+`next` and `previous` answer at once; the photo in `state` changes when the new one is ready,
+on an old device up to a second later. A press while another photo is still coming in waits
+until its crossfade is over. Presses add up: `next`, `next` and `previous` end one photo
+further. More than 10 waiting are refused with 409. A tap or swipe on the screen does not
+wait: during a crossfade it does nothing.
 
 ### State
 

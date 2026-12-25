@@ -56,8 +56,9 @@ public class FrameActivity extends Activity {
     private List<String> queue = new ArrayList<>();             /* still to show */
     private final List<String> shown = new ArrayList<>();       /* for going back */
     private int w, h;                           /* photos are cut to this */
-    private boolean running, paused, loading, asleep, syncAgain, waiting;
-    private int again;                          /* once this photo is in: 1 the next, 2 the one before */
+    private boolean running, paused, loading, decoding, asleep, syncAgain, waiting;
+    private boolean fresh;                      /* once this photo is in: the first of another album */
+    private int again;                          /* and then so many photos on, or back */
     /* uptime in ms; 0: not set */
     private long nextSync, lastSync, lastProbe, awakeUntil, barUntil, panelUntil, lastSave;
     private final Runnable tick = this::tick, advance = () -> { waiting = false; show(false); };
@@ -235,7 +236,7 @@ public class FrameActivity extends Activity {
         shown.clear();
         nextSync = 0;                   /* photos cut for this orientation */
         if (running)
-            showNow();
+            startOver();
     }
 
     /* Android 8.0 without on-screen buttons: its System UI crashes when anything shows
@@ -424,21 +425,31 @@ public class FrameActivity extends Activity {
     }
 
     /* also when another one is just coming in */
-    private void showNow() { soon(1); }
+    private void showNow() {
+        if (loading) again = 1;
+        else show(false);
+    }
 
-    private void soon(int which) {
-        if (loading) again = which;
-        else show(which == 2);
+    /* what was shown and pressed before counts no more */
+    private void startOver() {
+        again = 0;
+        fresh = loading;
+        show(false);
     }
 
     private void show(boolean previous) {
         final String path;
 
-        if (loading || asleep || !running)
+        if (loading)
             return;
+        if (asleep || !running) {
+            again = 0;
+            return;
+        }
         stopWaiting();
         if (previous) {
             if (shown.size() < 2) {
+                again = 0;
                 nextIn((long) (store.seconds * 1000));
                 return;
             }
@@ -448,10 +459,11 @@ public class FrameActivity extends Activity {
             path = takeNext();
         }
         if (path == null) {
+            again = 0;
             updateMessage();
             return;
         }
-        loading = true;
+        loading = decoding = true;
         final boolean wide = w > h;
         decoder.execute(() -> {
             final Bitmap b = load(path, wide);
@@ -483,12 +495,15 @@ public class FrameActivity extends Activity {
     }
 
     private void display(Bitmap b, String path) {
-        loading = false;
-        if (!running)
-            return;
-        if (b == null) {                /* deleted meanwhile, or damaged: the next one, soon */
+        loading = decoding = false;
+        if (!running) {
             again = 0;
-            nextIn(500);
+            return;
+        }
+        if (b == null) {                /* deleted meanwhile, or damaged: the next one, soon */
+            stopWaiting();
+            waiting = true;
+            main.postDelayed(advance, 500);
             return;
         }
         shown.add(path);
@@ -497,7 +512,7 @@ public class FrameActivity extends Activity {
             shown.remove(0);
 
         final ImageView in = back, out = front;
-        long ms = (long) (store.fade * 1000);
+        long ms = fresh || again != 0 ? 0 : (long) (store.fade * 1000);
         in.setImageBitmap(b);
         in.setAlpha(0f);
         front = in;
@@ -511,9 +526,13 @@ public class FrameActivity extends Activity {
             in.setAlpha(1f);
             out.setImageDrawable(null);         /* one photo in memory between slides */
             loading = false;
-            if (again != 0) {
-                boolean previous = again == 2;
-                again = 0;
+            if (fresh) {
+                fresh = false;
+                shown.clear();
+                show(false);
+            } else if (again != 0) {
+                boolean previous = again < 0;
+                again += previous ? 1 : -1;
                 show(previous);
             } else {
                 nextIn((long) (store.seconds * 1000));
@@ -595,7 +614,7 @@ public class FrameActivity extends Activity {
         shown.clear();
         if (store.countFor(w, h) == 0)
             front.setImageDrawable(null);
-        showNow();
+        startOver();
         updateMessage();
     }
 
@@ -666,9 +685,14 @@ public class FrameActivity extends Activity {
                 return "the screen is black for the night";
             if (store.countFor(w, h) == 0)
                 return "there are no photos yet";
-            if (button.equals("previous") && shown.size() < 2)
+            int step = button.equals("next") ? 1 : -1;
+            /* while another photo comes in, presses wait for it and add up */
+            if (step < 0 && (fresh ? 1 : shown.size() + (decoding ? 1 : 0)) + again < 2)
                 return "there is no photo before this one";
-            soon(button.equals("next") ? 1 : 2);
+            if (loading && Math.abs(again + step) > 10)
+                return "10 presses are still waiting";
+            if (loading) again += step;
+            else show(step < 0);
             break;
         case "pause": case "resume":
             if (paused != button.equals("pause"))

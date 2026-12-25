@@ -54,8 +54,9 @@ static UIImage *trimmed(UIImage *raw)
 	NSTimer *_tick, *_next;
 	NSDate *_nextSync, *_awakeUntil, *_barUntil, *_settingsUntil, *_lastSync, *_lastProbe;
 	CGSize _size;
-	BOOL _paused, _loading, _asleep, _running, _syncAgain;
-	int _again;                             /* once this photo is in: 1 the next, 2 the one before */
+	BOOL _paused, _loading, _decoding, _asleep, _running, _syncAgain;
+	BOOL _fresh;                            /* once this photo is in: the first of another album */
+	int _again;                             /* and then so many photos on, or back */
 	dispatch_queue_t _decode;
 	double _beat, _started, _startedUp;     /* the last sign of life before this start */
 	BOOL _wasInFront, _byRemote;
@@ -179,7 +180,7 @@ static UIImage *trimmed(UIImage *raw)
 	[_shown removeAllObjects];
 	_nextSync = nil;        /* photos cut for this orientation */
 	if (_running)
-		[self show:0];
+		[self startOver];
 }
 
 #pragma mark running
@@ -331,16 +332,30 @@ static UIImage *trimmed(UIImage *raw)
 	return nil;
 }
 
+/* what was shown and pressed before counts no more */
+- (void)startOver
+{
+	_again = 0;
+	_fresh = _loading;
+	[self show:0];
+}
+
 - (void)show:(int)back
 {
 	NSString *path = nil;
 
 	[_next invalidate];
-	if (_loading || _asleep || !_size.width)
+	if (_loading)
 		return;
+	if (_asleep || !_size.width) {
+		_again = 0;
+		return;
+	}
 	if (back) {
-		if (_shown.count < 2)
+		if (_shown.count < 2) {
+			_again = 0;
 			return [self schedule];
+		}
 		[_queue insertObject:_shown.lastObject atIndex:0];
 		[_shown removeLastObject];
 		path = _shown.lastObject;
@@ -348,9 +363,11 @@ static UIImage *trimmed(UIImage *raw)
 	} else {
 		path = [self takeNext];
 	}
-	if (!path)
+	if (!path) {
+		_again = 0;
 		return [self updateMessage];
-	_loading = YES;
+	}
+	_loading = _decoding = YES;
 	BOOL wide = _size.width > _size.height;
 	dispatch_async(_decode, ^{
 		UIImage *ready = nil;
@@ -374,9 +391,11 @@ static UIImage *trimmed(UIImage *raw)
 
 - (void)display:(UIImage *)image path:(NSString *)path
 {
-	_loading = NO;
-	if (!_running)
+	_loading = _decoding = NO;
+	if (!_running) {
+		_again = 0;
 		return;
+	}
 	if (!image) {           /* deleted meanwhile, or damaged: the next one, soon */
 		_next = [NSTimer scheduledTimerWithTimeInterval:0.5 target:self selector:@selector(advance) userInfo:nil repeats:NO];
 		return;
@@ -392,15 +411,20 @@ static UIImage *trimmed(UIImage *raw)
 	_front = new;
 	_back = old;
 	_loading = YES;
-	[UIView animateWithDuration:_store.fade animations:^{
+	[UIView animateWithDuration:_fresh || _again ? 0 : _store.fade animations:^{
 		new.alpha = 1;
 		old.alpha = 0;
 	} completion:^(BOOL done) {
 		old.image = nil;        /* one photo in memory between slides */
 		self->_loading = NO;
+		if (self->_fresh) {
+			self->_fresh = NO;
+			[self->_shown removeAllObjects];
+			return [self show:0];
+		}
 		if (self->_again) {
-			int back = self->_again == 2;
-			self->_again = 0;
+			int back = self->_again < 0;
+			self->_again += back ? 1 : -1;
 			return [self show:back];
 		}
 		[self schedule];
@@ -478,17 +502,8 @@ static UIImage *trimmed(UIImage *raw)
 	[_shown removeAllObjects];
 	if (![_store countForSize:_size])
 		_front.image = nil;
-	[self soon:1];
+	[self startOver];
 	[self updateMessage];
-}
-
-/* 1: the next, 2: the one before; also when another one is just coming in */
-- (void)soon:(int)which
-{
-	if (_loading)
-		_again = which;
-	else
-		[self show:which == 2];
 }
 
 - (void)pickAlbum
@@ -564,9 +579,15 @@ static UIImage *trimmed(UIImage *raw)
 			return @"the screen is black for the night";
 		if (![_store countForSize:_size])
 			return @"there are no photos yet";
-		if (!next && _shown.count < 2)
+		/* while another photo comes in, presses wait for it and add up */
+		if (!next && (NSInteger)(_fresh ? 1 : _shown.count + _decoding) + _again < 2)
 			return @"there is no photo before this one";
-		[self soon:next ? 1 : 2];
+		if (_loading && ABS(_again + (next ? 1 : -1)) > 10)
+			return @"10 presses are still waiting";
+		if (_loading)
+			_again += next ? 1 : -1;
+		else
+			[self show:!next];
 	} else if (pause || [button isEqual:@"resume"]) {
 		if (_paused != pause)
 			[self togglePause];

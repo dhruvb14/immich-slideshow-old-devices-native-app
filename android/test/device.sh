@@ -125,7 +125,7 @@ calm
 server down=0; config 0.4 3600 ''; panel settings streaming; calm
 
 # the remote control: nothing listens until its switch is tapped
-F=$(a forward tcp:0 tcp:8181); api() { curl -sk -m 15 -X "$1" -H "Authorization: Bearer $T" "https://127.0.0.1:$F/api/$2"; }
+F=$(a forward tcp:0 tcp:8181); api() { local m=$1 p=$2; shift 2; curl -sk -m 15 -X "$m" -H "Authorization: Bearer $T" "https://127.0.0.1:$F/api/$p" "$@"; }
 photo() { api GET state | tr -d '\n' | sed -n 's/.*"photo" *: *{\([^}]*\)}.*/\1/p'; }
 tap() {         # tap NAME, of a switch
 	sh_ uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1
@@ -141,6 +141,12 @@ was=$(photo || true)
 ok "switched on: tells what is showing" '[ -n "$was" ]'
 ok "next" "api POST next | grep ok >/dev/null"; sleep 1
 ok "shows another photo" '[ -n "$(photo)" ] && [ "$(photo)" != "$was" ]'
+api POST settings -d '{"fade": 2}' >/dev/null; sleep 6; first=$(photo)
+for _ in 1 2 3; do api POST next >/dev/null; sleep 4; done; last=$(photo)
+for _ in 1 2 3; do api POST previous >/dev/null; done; sleep 8
+ok "three quick presses are three photos" '[ -n "$first" ] && [ "$last" != "$first" ] && [ "$(photo)" = "$first" ]'
+ok "none before the first" "api POST previous | grep 'no photo before' >/dev/null"
+api POST settings -d '{"fade": 0}' >/dev/null; sleep 3
 ok "nothing without the token" '[ "$(T=wrong; api GET state | grep -c version)" = 0 ]'
 open --es panel remote; sleep 3; tap "Control over the network"; sleep 2; open --es panel none
 ok "switched off: nothing listens" "! api GET state >/dev/null"

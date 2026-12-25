@@ -62,10 +62,15 @@ shot screen photo; shot bar bar; shot settings settings; shot storage storage; s
 SIMCTL_CHILD_LANDSCAPE=1 start
 SIMCTL_CHILD_LANDSCAPE=1 shot screen photo-landscape; shot settings settings-landscape
 shot remote remote
-state() { curl -sk -m 10 -X "$1" -H "Authorization: Bearer fake-fake-fake-fake-fake-fake-fake" "https://127.0.0.1:$SIMCTL_CHILD_REMOTE_PORT/api/$2"; }
+state() { local m=$1 p=$2; shift 2; curl -sk -m 10 -X "$m" -H "Authorization: Bearer fake-fake-fake-fake-fake-fake-fake" "https://127.0.0.1:$SIMCTL_CHILD_REMOTE_PORT/api/$p" "$@"; }
 photo() { state GET state | tr -d '\n' | sed -n 's/.*"photo" *: *{\([^}]*\)}.*/\1/p'; }
 was=$(photo || true)
 [ -n "$was" ] && state POST next | grep '"ok"' >/dev/null && sleep 1 && [ "$(photo)" != "$was" ] || { echo "the remote control does not answer: $(state GET state)" >&2; exit 1; }
+state POST settings -d '{"fade": 2}' >/dev/null; sleep 6; first=$(photo)
+for _ in 1 2 3; do state POST next >/dev/null; sleep 4; done; last=$(photo)
+for _ in 1 2 3; do state POST previous >/dev/null; done; sleep 8
+[ -n "$first" ] && [ "$last" != "$first" ] && [ "$(photo)" = "$first" ] && state POST previous | grep 'no photo before' >/dev/null || { echo "quick presses got lost" >&2; exit 1; }
+state POST settings -d '{"fade": 0}' >/dev/null; sleep 3
 curl -sf "http://127.0.0.1:$P/set?down=1" >/dev/null
 config A ', "offlineMinutes": 0'; start
 shot screen offline
