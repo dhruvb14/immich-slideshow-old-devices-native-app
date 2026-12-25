@@ -141,6 +141,7 @@ void UIGraphicsEndImageContext(void);
 @property(strong, nullable) UIView *accessoryView; @property NSInteger accessoryType, selectionStyle;
 @end
 @interface UITableView : UIView
+@property BOOL showsVerticalScrollIndicator;
 - (void)reloadData;
 - (void)scrollToRowAtIndexPath:(NSIndexPath *)p atScrollPosition:(NSInteger)s animated:(BOOL)a; - (void)deselectRowAtIndexPath:(NSIndexPath *)p animated:(BOOL)a;
 @end

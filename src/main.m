@@ -530,6 +530,10 @@ static UIImage *trimmed(UIImage *raw)
 			[self pickAlbum];
 		else
 			[self openSettings];
+#ifdef SCREENS
+		if (!albums)    /* it comes and goes */
+			((UITableViewController *)((UINavigationController *)self.presentedViewController).viewControllers[0]).tableView.showsVerticalScrollIndicator = NO;
+#endif
 		if (storage)
 			[(SettingsController *)((UINavigationController *)self.presentedViewController).viewControllers[0] performSelector:@selector(showStorage) withObject:nil afterDelay:1];
 		if (mix)
