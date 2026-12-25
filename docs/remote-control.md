@@ -1,15 +1,21 @@
 # Remote control
 
-Lets other devices in your home network see what a frame shows and change it: a script,
-or any program that can send a web request. The same on iPad and Android. **Off unless
-you switch it on**; while it is off nothing listens and nothing runs.
+Two ways to see what a frame shows and change it, the same on iPad and Android. Each has its
+own switch in Settings and is **off unless you switch it on**; while it is off nothing
+listens, connects or runs.
+
+- **[HTTPS](#https)**: a script, or any program that can send a web request, asks the frame.
+- **[Home Assistant](#home-assistant)**: the frame connects to your MQTT broker and appears
+  in Home Assistant by itself.
+
+## HTTPS
 
 > [!WARNING]
 > **For the home network only. Never forward its port to the internet**, neither in the
 > router nor through a proxy or tunnel. Whoever has the token can change every setting of
 > the frame and read the addresses of your photo servers.
 
-## Switch it on
+### Switch it on
 
 **Settings > Remote control > Control over the network.** The first time the frame makes
 its key, which takes a moment. Then it shows:
@@ -25,7 +31,7 @@ Home it is away until the frame comes back.
 
 Switching it off closes the port at once. Token and key stay for the next time.
 
-## Encrypted, with the frame's own key
+### Encrypted, with the frame's own key
 
 There is no unencrypted way in: only HTTPS, TLS 1.2 or newer. Each frame makes its own key
 and certificate, which stay in the app's private files. No authority vouches for that
@@ -44,7 +50,7 @@ openssl s_client -connect 192.0.2.10:8181 < /dev/null 2> /dev/null | openssl x50
 
 The key stays the same over updates and restarts. Removing the app takes it along.
 
-## Use it
+### Use it
 
 ```bash
 FRAME=https://192.0.2.10:8181
@@ -71,6 +77,7 @@ one curl sends nothing.
 | `POST` | `/api/show` | another album or mix for now, by name or id: `{"album": "Everyone"}`; `{"album": null}` for the default |
 | `POST` | `/api/check` | look for new photos now |
 | `POST` | `/api/restart` | restart the app, not the device |
+| `GET`, `POST` | `/api/mqtt` | the settings for [Home Assistant](#home-assistant), as below |
 | `GET` | `/api/log` | `app.log` as text, the last 512 KB |
 
 `GET` only reads, `POST` changes. What worked answers with `{"ok": true}`, or what was asked
@@ -90,7 +97,7 @@ for. What did not says why: `{"error": "there are no photos yet"}`.
 newer unless it is [the home screen](features.md#staying-on-screen), on an iPad without the
 background job, or when it was told to stay away for 30 minutes.
 
-### Several presses
+#### Several presses
 
 `next` and `previous` answer at once; the photo in `state` changes when the new one is ready,
 on an old device up to a second later. A press while another photo is still coming in waits
@@ -98,7 +105,7 @@ until its crossfade is over. Presses add up: `next`, `next` and `previous` end o
 further. More than 10 waiting are refused with 409. A tap or swipe on the screen does not
 wait: during a crossfade it does nothing.
 
-### State
+#### State
 
 ```json
 {
@@ -134,7 +141,7 @@ wait: during a crossfade it does nothing.
 
 What is not known is `null`.
 
-### Settings
+#### Settings
 
 ```json
 {
@@ -165,10 +172,24 @@ wrong, none is changed.
 - `nightStart` and `nightEnd` are minutes after midnight: 1320 is 22:00.
 - `limitMB`: 0 is automatic.
 
-The switch for the remote control and its token are not in here: neither can be read or
+The switch for this remote control and its token are not in here: neither can be read or
 changed over the network.
 
-## How it is protected
+#### Home Assistant's settings
+
+`/api/mqtt` has them apart, as `{"on": true, "host": "192.0.2.20", "port": 1883, "user": "frame",
+"passwordSet": true, "tls": false, "prefix": "homeassistant", "name": "Hall", "id": "0123456789abcdef",
+"status": "Connected"}`. Send those to change, and `"password"`:
+
+```bash
+frame -X POST $FRAME/api/mqtt -d '{"on": true, "host": "192.0.2.20", "user": "frame", "password": "..."}'
+```
+
+The password is never given out. When you give another `host` or `port`, or switch `tls` off, send it
+along again: the frame forgets it rather than show it to another broker. `id` and `status` cannot be
+changed.
+
+### How it is protected
 
 - Every request needs the token, in the `Authorization` header only. It has 138 random bits.
 - Requests from web pages are refused, so no page you visit can use it.
@@ -179,3 +200,78 @@ changed over the network.
 - Only IPv4: with IPv6 many home devices can be reached from the internet.
 - `app.log` has the host names of your servers. Their full addresses are only in the settings.
   Neither the token nor the key is ever logged.
+
+## Home Assistant
+
+The frame appears in Home Assistant as a device with these:
+
+| | |
+|---|---|
+| Album | pick the album or mix to show for now |
+| Playing | pause, and go on |
+| Next photo, Previous photo | |
+| Check for new photos | |
+| Restart the app | only where the app [can open itself again](#use-it) |
+| Version, Last check, Photos, Storage used | what is on the device, of all sources that are on |
+
+When the frame is off or away they are *unavailable*.
+
+### Set it up
+
+1. In Home Assistant: a broker, such as the *Mosquitto broker* app, and the
+   [MQTT integration](https://www.home-assistant.io/integrations/mqtt/). It has to be Home
+   Assistant 2024.11 or newer. Make a user of its own for the frames.
+2. On the frame: **Settings > Home Assistant > Broker and name...** Enter the broker's address, the user
+   name and password, and a name such as *Hall*. An IP address is the safest: not every old device
+   finds names ending in `.local`.
+3. Switch on **Show in Home Assistant**. Below it the frame says *Connected*, or why not.
+
+The device is then under Settings > Devices & services > MQTT. Switching it off on the frame removes it
+from Home Assistant; if the broker is away just then, it stays as unavailable, and you can delete
+it there.
+
+### Encryption
+
+> [!WARNING]
+> **Without *Encrypted (TLS)* the password crosses your network readable**, as does all the rest. Then use
+> a password that is used for nothing else.
+
+With it, usually on port 8883, the frame wants TLS 1.2 or newer and a certificate that the device
+trusts, for exactly the address you entered. There is no way to accept any other. For a
+certificate you made yourself, install its authority on the device first. An iPad needs the
+certificates from [the README](../README.md#part-1-jailbreak-the-ipad) for most of today's public ones.
+
+### A separate network for the frames
+
+The frame connects to the broker; nothing connects to the frame. Allow
+
+- from the frame to the broker: TCP port 1883, or 8883 with encryption
+- from the frame to your photo servers, as before
+
+and nothing towards the frame, unless you also use [HTTPS](#https) (TCP port 8181). Home Assistant
+itself does not have to reach the frame.
+
+### Topics
+
+`ID` is 16 digits and letters, made once on each frame.
+
+| | | |
+|---|---|---|
+| `homeassistant/device/photoframe_ID/config` | kept | [describes the device](https://www.home-assistant.io/integrations/mqtt/#mqtt-discovery) to Home Assistant |
+| `photoframe/ID/status` | kept | `online` or `offline`; the broker says `offline` when the frame is gone (last will) |
+| `photoframe/ID/state` | kept | `{"album": "Everyone", "playing": "ON", "version": "1.2.0", "checked": "2026-12-24T19:15:00Z", "photos": 1200, "storage": 734}`; storage in MB |
+| `photoframe/ID/set/album` | to the frame | one of the names |
+| `photoframe/ID/set/playing` | to the frame | `ON`, `OFF` |
+| `photoframe/ID/set/press` | to the frame | `next`, `previous`, `check`, `restart` |
+
+- The state is sent when it changes: at once when somebody picked or paused something, else at
+  most once a minute. Which photo is showing is not sent.
+- A command that the broker kept (*retain*) is ignored, so that an old one is not repeated.
+- The frame also listens to `homeassistant/status`, and tells everything again when Home Assistant
+  starts.
+- It sends a ping a minute, and connects again by itself, after 5 seconds at first and up to 5 to 6 minutes
+  when the broker stays away.
+
+**What the broker gets to see:** the names of your albums, mixes and the frame, the app's and the system's
+version, and the numbers above. Never the addresses of your photo servers, not even their names: a source
+that you gave no name is *Album 1* here. Neither the token nor anything about single photos.

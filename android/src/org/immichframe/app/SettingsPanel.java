@@ -66,6 +66,19 @@ final class SettingsPanel extends Panel {
         t.setTextSize(14);
     }
 
+    private void homeAssistant() {
+        final Mqtt m = frame.app().mqtt;
+        String host = (String) m.settings().get("host");
+        section("Home Assistant");
+        toggle("Show in Home Assistant", m.status(), m.on(), v -> {
+            if (m.change(Collections.<String, Object>singletonMap("on", v != 0), false) != null)
+                new BrokerPanel(this, true).show();             /* no broker yet */
+            refresh();
+        }, null);
+        row("Broker and name\u2026", host.isEmpty() ? null : host, null, () -> new BrokerPanel(this, false).show());
+        footer("Shows this frame in Home Assistant through an MQTT broker, with the albums to pick from and buttons to page, pause and check for new photos.");
+    }
+
     private void remote() {
         final Remote r = frame.app().remote;
         section("Remote control");
@@ -173,6 +186,7 @@ final class SettingsPanel extends Panel {
         footer(home ? "The frame opens after a restart, a crash and with the Home button. To get Android's own home screen back, switch this off."
                 : Keeper.canOpenItself() ? "The frame comes back after a restart or a crash, and 5 minutes after you leave it. As the home screen it is there at once."
                 : "This version of Android does not let an app open itself. As the home screen, the frame opens after a restart and a crash.");
+        homeAssistant();
         remote();
     }
 

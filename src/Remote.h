@@ -12,6 +12,8 @@
 - (void)restart;
 @end
 
+@class Mqtt;
+
 @interface Remote : NSObject
 - (instancetype)initWithStore:(Store *)store frame:(id<RemoteFrame>)frame port:(int)port;
 /* main thread */
@@ -22,8 +24,14 @@
 - (void)renew;                          /* a new token; the old one stops working at once */
 - (void)start;                          /* listens, when it is on and does not yet */
 - (void)stop;                           /* closes the port and every connection */
+@property(weak) Mqtt *mqtt;             /* whose settings can be read and changed here too */
 + (NSString *)address;                  /* this device's in the home network, or nil */
 @end
+
+/* for now: an id of the store's choices, or nil for the default.  Returns nil, or why not */
+NSString *showAlbum(Store *store, id<RemoteFrame> frame, NSString *album);
+/* for no other app; NO when that fails */
+BOOL savePrivately(NSData *d, NSString *file);
 
 /* Which connection makes room for a new one: its place in the list, -1 when there is
    room, -2 when the new one has to go.  Each in the list is {peer, stage}, oldest first. */

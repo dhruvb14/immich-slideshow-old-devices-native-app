@@ -187,11 +187,12 @@ public class FrameActivity extends Activity {
         closePanel();
         if (open.equals("bar")) { hideBar(); tapped(); }
         else if (open.equals("albums")) pickAlbum();
-        else if (open.matches("settings|mix|source|storage|remote")) {
+        else if (open.matches("settings|mix|source|storage|remote|broker")) {
             openSettings();
             if (open.equals("mix")) new MixPanel((SettingsPanel) panel, null).show();
             if (open.equals("source")) new SourcePanel((SettingsPanel) panel, null).show();
             if (open.equals("storage")) ((SettingsPanel) panel).scrollTo(true);
+            if (open.equals("broker")) new BrokerPanel((SettingsPanel) panel, false).show();
             if (open.equals("remote")) ((SettingsPanel) panel).scrollTo(false);
         }
     }
@@ -262,6 +263,7 @@ public class FrameActivity extends Activity {
         lastSave = now();
         main.removeCallbacks(tick);
         tick();
+        app().mqtt.changed(false);      /* whether it is the home screen now */
         showNow();
     }
 
@@ -322,6 +324,7 @@ public class FrameActivity extends Activity {
         }
         updateOffline();
         app().remote.start();           /* Android can take the port away */
+        app().mqtt.start();
         if (!asleep && !paused && !loading && !waiting)
             show(false);
     }
@@ -363,6 +366,7 @@ public class FrameActivity extends Activity {
     }
 
     private void storeChanged() {
+        app().mqtt.changed(false);
         updateMessage();
         updateOffline();
         if (panel != null)
@@ -606,6 +610,7 @@ public class FrameActivity extends Activity {
             stopWaiting();
         else
             show(false);
+        app().mqtt.changed(true);
     }
 
     /* another album or mix: from its photos at once */
@@ -616,6 +621,7 @@ public class FrameActivity extends Activity {
             front.setImageDrawable(null);
         startOver();
         updateMessage();
+        app().mqtt.changed(true);
     }
 
     private void closePanel() {

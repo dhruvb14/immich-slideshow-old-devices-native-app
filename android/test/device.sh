@@ -135,7 +135,7 @@ tap() {         # tap NAME, of a switch
 }
 config 1000 3600 ''; T=none
 ok "remote control: off at first" "! api GET state >/dev/null && ! sh_ ls /data/data/$PKG/files | grep remote.json >/dev/null"
-open --es panel remote; sleep 3; tap "Control over the network"; sleep 4; open --es panel none; panel remote remote
+open --es panel remote; sleep 3; tap "Control over the network"; sleep 4; open --es panel none; panel remote remote; panel broker broker
 T=$(sh_ cat /data/data/$PKG/files/remote.json | sed -n 's/.*"token": *"\([^"]*\)".*/\1/p')
 was=$(photo || true)
 ok "switched on: tells what is showing" '[ -n "$was" ]'
@@ -148,6 +148,22 @@ ok "three quick presses are three photos" '[ -n "$first" ] && [ "$last" != "$fir
 ok "none before the first" "api POST previous | grep 'no photo before' >/dev/null"
 api POST settings -d '{"fade": 0}' >/dev/null; sleep 3
 ok "nothing without the token" '[ "$(T=wrong; api GET state | grep -c version)" = 0 ]'
+M=$OUT/mqtt BROKERS=; trap 'kill $SRV $BROKERS 2>/dev/null' EXIT
+broker() {      # broker FILE [CERTIFICATE KEY]: starts one, and says its port
+	rm -f "$1" "$1".*; python3 test/broker.py "$@" > /dev/null 2>&1 & BROKERS="$BROKERS $!"
+	for _ in $(seq 100); do [ -s "$1.port" ] && break; sleep 0.1; done; sleep 0.2
+}
+heard() { local i; for i in $(seq 40); do grep -E "$1" "$M" >/dev/null 2>&1 && return 0; sleep 0.5; done; return 1; }        # heard PATTERN: soon
+connect() { local p; p=$(cat "$1.port"); a reverse "tcp:$p" "tcp:$p" >/dev/null; api POST mqtt -d "{\"on\": true, \"host\": \"127.0.0.1\", \"port\": $p, \"tls\": $2}" >/dev/null; }
+broker "$M"; connect "$M" false
+ok "Home Assistant: is told of the frame" "heard '^homeassistant/device/photoframe_.*Everyone' && heard '/status online'"
+echo "set/album Everyone" > "$M.do"; ok "shows the mix it picks" "heard '/state .*\"album\": *\"Everyone\"'"
+echo "set/playing OFF" > "$M.do"; ok "pauses" "heard '/state .*\"playing\": *\"OFF\"'"
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=127.0.0.1 -keyout "$OUT/mqtt.key" -out "$OUT/mqtt.crt" 2>/dev/null
+broker "$OUT/mqtts" "$OUT/mqtt.crt" "$OUT/mqtt.key"; connect "$OUT/mqtts" true; sleep 5
+ok "removed from the first broker" "heard '^homeassistant/device/photoframe_[0-9a-f]*/config $'"
+ok "one with a certificate of its own is refused" "api GET mqtt | grep 'not trusted by this device' >/dev/null && [ ! -s '$OUT/mqtts' ]"
+api POST mqtt -d '{"on": false}' >/dev/null; rm -f "$OUT"/mqtt*
 open --es panel remote; sleep 3; tap "Control over the network"; sleep 2; open --es panel none
 ok "switched off: nothing listens" "! api GET state >/dev/null"
 a forward --remove "tcp:$F" >/dev/null; calm

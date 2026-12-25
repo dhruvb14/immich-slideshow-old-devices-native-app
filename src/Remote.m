@@ -1,4 +1,4 @@
-#import "Remote.h"
+#import "Mqtt.h"
 #import "Tls.h"
 #include <arpa/inet.h>
 #include <errno.h>
@@ -235,16 +235,21 @@ static NSString *fresh(void)
 	return s.length == 34 ? s : nil;
 }
 
-- (void)save
+BOOL savePrivately(NSData *d, NSString *file)
 {
-	NSData *d = [NSJSONSerialization dataWithJSONObject:@{@"on": _on ? @YES : @NO, @"token": self.token, @"key": _key ?: @"", @"cert": _cert ?: @""} options:0 error:NULL];
-	NSString *new = [self.file stringByAppendingString:@".new"];
+	NSString *new = [file stringByAppendingString:@".new"];
 	unlink(new.fileSystemRepresentation);
-	int f = open(new.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL, 0600);  /* for no other app */
+	int f = open(new.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL, 0600);
 	BOOL ok = f >= 0 && write(f, d.bytes, d.length) == (ssize_t)d.length && !fsync(f);
 	if (f >= 0)
 		close(f);
-	if (!ok || rename(new.fileSystemRepresentation, self.file.fileSystemRepresentation))
+	return ok && !rename(new.fileSystemRepresentation, file.fileSystemRepresentation);
+}
+
+- (void)save
+{
+	NSData *d = [NSJSONSerialization dataWithJSONObject:@{@"on": _on ? @YES : @NO, @"token": self.token, @"key": _key ?: @"", @"cert": _cert ?: @""} options:0 error:NULL];
+	if (!savePrivately(d, self.file))
 		[_store log:@"remote control: the setting could not be saved"];
 }
 
@@ -528,7 +533,7 @@ static NSString *trim(NSString *s) { return [s stringByTrimmingCharactersInSet:[
 	NSString *path = first[1];
 	if ([path rangeOfString:@"?"].length)
 		return no(400, @"nothing can be given in the address");
-	NSString *may = [path isEqual:@"/api/settings"] ? @"GET, POST" : like(path, @"/api/(state|log)") ? @"GET"
+	NSString *may = like(path, @"/api/(settings|mqtt)") ? @"GET, POST" : like(path, @"/api/(state|log)") ? @"GET"
 		: like(path, @"/api/(next|previous|pause|resume|show|check|restart)") ? @"POST" : nil;
 	if (!may)
 		return no(404, @"there is no such path");
@@ -644,6 +649,12 @@ static NSDictionary *object(NSData *body)
 	return d;
 }
 
+NSString *showAlbum(Store *store, id<RemoteFrame> frame, NSString *album)
+{
+	store.showNow = [album isEqual:[store usable:store.showDefault]] ? nil : album;
+	return [frame press:@"album"];
+}
+
 - (Answer *)route:(NSString *)what post:(BOOL)post body:(NSData *)body for:(int)now
 {
 	Store *store = _store;
@@ -675,14 +686,25 @@ static NSDictionary *object(NSData *body)
 		if (d.count != 1 || !([album isKindOfClass:[NSString class]] || [album isEqual:[NSNull null]]))
 			return no(400, @"needs {\"album\": \"its id or name\"}, or null for the default");
 		return [self onMain:now do:^{
-			NSString *to = nil, *def = [store usable:store.showDefault];
+			NSString *to = nil;
 			for (NSString *c in store.choices)      /* an id counts before a name */
 				if ([c isEqual:album] || (!to && [[store nameOf:c] isEqual:album]))
 					to = c;
 			if (!to && ![album isEqual:[NSNull null]])
 				return no(400, @"there is no such album or mix, or it is off");
-			store.showNow = [to isEqual:def] ? nil : to;
-			return done([frame press:@"album"]);
+			return done(showAlbum(store, frame, to));
+		}];
+	}
+	if ([what isEqual:@"mqtt"]) {
+		NSDictionary *some = post ? object(body) : @{};
+		Mqtt *mqtt = self.mqtt;
+		if (!some)
+			return no(400, @"needs a JSON object: {...}");
+		return [self onMain:now do:^{
+			NSString *wrong = some.count ? [mqtt change:some byNetwork:YES] : nil;
+			if (some.count && !wrong)
+				[store log:@"remote control: mqtt changed"];
+			return wrong ? no(400, wrong) : json(200, mqtt.settings ?: @{});
 		}];
 	}
 	if ([what isEqual:@"restart"])

@@ -118,6 +118,12 @@ can then see what the frame shows, page, pause, change the album and the setting
 new photos, restart the app and read its log, over HTTPS with a token:
 [remote-control.md](remote-control.md).
 
+## Home Assistant
+
+*Settings > Home Assistant*, off unless you switch it on. The frame connects to your MQTT broker and
+appears in Home Assistant with its albums to pick from, buttons and a few numbers:
+[remote-control.md](remote-control.md#home-assistant).
+
 ## Files
 
 **iOS:** in `/var/mobile/Library/ImmichFrame/`
@@ -130,5 +136,6 @@ new photos, restart the app and read its log, over HTTPS with a token:
 | `cache/<source>/<width>x<height>/<photo>.jpg` | the photos |
 | `app.log` | checks and errors |
 | `remote.json` | the remote control: on or off, its token, key and certificate |
+| `mqtt.json` | Home Assistant: on or off, the broker and its password |
 
 **Android:** the same files in the app's private folder, which Android does not back up.

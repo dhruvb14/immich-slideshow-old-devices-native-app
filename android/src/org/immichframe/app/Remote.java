@@ -45,6 +45,7 @@ final class Remote {
         void restart();
     }
 
+    Mqtt mqtt;                  /* whose settings can be read and changed here too */
     private final Store store;
     private final Executor main;
     private final Frame frame;
@@ -450,7 +451,7 @@ final class Remote {
         String path = first[1];
         if (path.contains("?"))
             throw new Answer(400, "nothing can be given in the address");
-        String may = path.equals("/api/settings") ? "GET, POST" : path.matches("/api/(state|log)") ? "GET"
+        String may = path.matches("/api/(settings|mqtt)") ? "GET, POST" : path.matches("/api/(state|log)") ? "GET"
                 : path.matches("/api/(next|previous|pause|resume|show|check|restart)") ? "POST" : null;
         if (may == null)
             throw new Answer(404, "there is no such path");
@@ -537,6 +538,12 @@ final class Remote {
         return d;
     }
 
+    /** for now: an id of the store's choices, or null for the default.  Returns null, or why not */
+    static String showAlbum(Store store, Frame frame, String album) {
+        store.showNow = store.usable(store.showDefault).equals(album) ? null : album;
+        return frame.press("album");
+    }
+
     private Answer route(String what, boolean post, byte[] body, ServerSocket s) throws IOException, Answer {
         if (what.equals("log"))
             return log();
@@ -555,20 +562,28 @@ final class Remote {
                 return new Answer(store.settings());
             });
         }
+        if (what.equals("mqtt")) {
+            final Map<String, Object> some = post ? json(body) : Collections.<String, Object>emptyMap();
+            return onMain(s, () -> {
+                String wrong = some.isEmpty() ? null : mqtt.change(some, true);
+                if (wrong == null && !some.isEmpty())
+                    store.log("remote control: mqtt changed");
+                return wrong == null ? new Answer(mqtt.settings()) : new Answer(400, wrong);
+            });
+        }
         if (what.equals("show")) {
             Map<String, Object> d = json(body);
             final Object album = d.get("album");
             if (d.size() != 1 || !d.containsKey("album") || !(album == null || album instanceof String))
                 throw new Answer(400, "needs {\"album\": \"its id or name\"}, or null for the default");
             return onMain(s, () -> {
-                String to = null, def = store.usable(store.showDefault);
+                String to = null;
                 for (String c : store.choices())        /* an id counts before a name */
                     if (c.equals(album) || to == null && store.nameOf(c).equals(album))
                         to = c;
                 if (album != null && to == null)
                     return new Answer(400, "there is no such album or mix, or it is off");
-                store.showNow = to == null || to.equals(def) ? null : to;
-                return done(frame.press("album"));
+                return done(showAlbum(store, frame, to));
             });
         }
         if (what.equals("restart"))

@@ -19,6 +19,7 @@ NSData *UIImagePNGRepresentation(UIImage *image);
 @interface FrameController : UIViewController <RemoteFrame>
 - (instancetype)initWithStore:(Store *)store;
 @property(strong) Remote *remote;
+@property(strong) Mqtt *mqtt;
 - (void)start;
 - (void)stop;
 @end
@@ -239,6 +240,7 @@ static UIImage *trimmed(UIImage *raw)
 	}
 	[self updateOffline];
 	[_remote start];        /* iOS can take the port away */
+	[_mqtt start];
 	if (!_asleep && !_paused && !_loading && !_next.isValid)
 		[self show:0];
 	[self snapshotIfAsked];
@@ -273,6 +275,7 @@ static UIImage *trimmed(UIImage *raw)
 
 - (void)storeChanged
 {
+	[_mqtt changed:NO];
 	[self updateMessage];
 	[self updateOffline];
 	if (_running && !_front.image && !_loading)
@@ -493,6 +496,7 @@ static UIImage *trimmed(UIImage *raw)
 		[_next invalidate];
 	else
 		[self show:0];
+	[_mqtt changed:YES];
 }
 
 /* another album or mix: from its photos at once */
@@ -504,6 +508,7 @@ static UIImage *trimmed(UIImage *raw)
 		_front.image = nil;
 	[self startOver];
 	[self updateMessage];
+	[_mqtt changed:YES];
 }
 
 - (void)pickAlbum
@@ -541,6 +546,7 @@ static UIImage *trimmed(UIImage *raw)
 	_settingsUntil = [NSDate dateWithTimeIntervalSinceNow:600];
 	SettingsController *s = [[SettingsController alloc] initWithStore:_store];
 	s.remote = _remote;
+	s.mqtt = _mqtt;
 	s.syncNow = ^{ [self syncNow]; };
 	s.closed = ^{           /* or a mix opened on top of it: the time limit stays */
 		[self albumChanged];
@@ -639,9 +645,9 @@ static UIImage *trimmed(UIImage *raw)
 	BOOL albums = [what hasPrefix:@"albums"], mix = [what hasPrefix:@"mix"], storage = [what hasPrefix:@"storage"], sheet = albums || mix || storage || [what hasPrefix:@"settings"];
 	SEL section = storage ? @selector(showStorage) : NULL;
 #ifdef SCREENS                  /* only there: it has the token on it */
-	if ([what hasPrefix:@"remote"]) {
+	if ([what hasPrefix:@"remote"] || [what hasPrefix:@"broker"]) {
 		sheet = YES;
-		section = @selector(showRemote);
+		section = [what hasPrefix:@"broker"] ? @selector(editBroker) : @selector(showRemote);
 	}
 #endif
 	if (sheet && !self.presentedViewController) {
@@ -690,6 +696,7 @@ static UIImage *trimmed(UIImage *raw)
 	port = atoi(getenv("REMOTE_PORT") ?: "0");
 #endif
 	_frame.remote = [[Remote alloc] initWithStore:store frame:_frame port:port];
+	_frame.remote.mqtt = _frame.mqtt = [[Mqtt alloc] initWithStore:store frame:_frame second:1];
 	self.window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
 	self.window.rootViewController = _frame;
 	[self.window makeKeyAndVisible];
@@ -701,6 +708,7 @@ static UIImage *trimmed(UIImage *raw)
 {
 	[_frame stop];
 	[_frame.remote stop];           /* until it is in front again: iOS lets nothing run */
+	[_frame.mqtt stop];
 	[@"bg" writeToFile:BEAT atomically:YES encoding:NSUTF8StringEncoding error:NULL];
 }
 - (void)applicationWillEnterForeground:(id)app

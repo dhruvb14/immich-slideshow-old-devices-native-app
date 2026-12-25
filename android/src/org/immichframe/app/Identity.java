@@ -83,7 +83,7 @@ final class Identity {
         return t;
     }
 
-    private static String[] only(String[] all, String good) {
+    static String[] only(String[] all, String good) {
         List<String> a = new ArrayList<>();
         for (String s : all)
             if (s.matches(good))

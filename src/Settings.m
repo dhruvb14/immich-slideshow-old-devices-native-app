@@ -2,9 +2,9 @@
 
 #define PAUSE_FILE @"/pause-until"
 
-enum { SOURCES, SHOW, STORAGE, SLIDESHOW, SYNC, NIGHT, LEAVE, REMOTE, SECTIONS };
+enum { SOURCES, SHOW, STORAGE, SLIDESHOW, SYNC, NIGHT, LEAVE, HOME, REMOTE, SECTIONS };
 /* control tags; a source's switch is SOURCE_TAG + its row */
-enum { T_SECONDS = 1, T_FADE, T_SHUFFLE, T_SYNC, T_NIGHT, T_FROM, T_TO, T_LIMIT, T_OFFLINE, T_REMOTE, SOURCE_TAG = 1000 };
+enum { T_SECONDS = 1, T_FADE, T_SHUFFLE, T_SYNC, T_NIGHT, T_FROM, T_TO, T_LIMIT, T_OFFLINE, T_REMOTE, T_HOME, SOURCE_TAG = 1000 };
 
 /* Name and sources of one mix */
 @interface MixController : UITableViewController
@@ -98,6 +98,100 @@ enum { T_SECONDS = 1, T_FADE, T_SHUFFLE, T_SYNC, T_NIGHT, T_FROM, T_TO, T_LIMIT,
 }
 @end
 
+/* The broker for Home Assistant, and what the frame is called there */
+@interface BrokerController : UITableViewController
+- (instancetype)initWithMqtt:(Mqtt *)mqtt on:(BOOL)on;
+@end
+@implementation BrokerController {
+	Mqtt *_mqtt;
+	NSArray<UITextField *> *_fields;
+	UISwitch *_tls;
+	BOOL _on;               /* switch it on once there is one */
+}
+static NSString *const brokerKeys[] = {@"host", @"port", @"user", @"password", @"name", @"prefix"};
+- (instancetype)initWithMqtt:(Mqtt *)mqtt on:(BOOL)on
+{
+	if ((self = [super initWithStyle:UITableViewStyleGrouped])) {
+		NSDictionary *c = mqtt.settings;
+#ifdef SCREENS                          /* the same in every picture */
+		c = @{@"host": @"192.0.2.20", @"port": @1883, @"user": @"frame", @"passwordSet": @YES, @"name": @"Photo Frame", @"prefix": @"homeassistant"};
+#endif
+		NSArray *hints = @[@"For example 192.0.2.20", @"1883", @"None", [c[@"passwordSet"] boolValue] ? @"Kept. Type to change it" : @"None", @"Photo Frame", @"homeassistant"];
+		NSMutableArray *all = [NSMutableArray new];
+		_mqtt = mqtt;
+		_on = on;
+		for (int i = 0; i < 6; i++) {
+			UITextField *f = [[UITextField alloc] initWithFrame:CGRectMake(20, 0, 480, 44)];
+			f.placeholder = hints[i];
+			f.text = i == 3 ? @"" : [NSString stringWithFormat:@"%@", c[brokerKeys[i]]];
+			f.clearButtonMode = 1;
+			f.autocorrectionType = 1;                               /* no */
+			f.autocapitalizationType = i == 4 ? 1 : 0;              /* words, none */
+			f.keyboardType = i == 0 ? UIKeyboardTypeURL : i == 1 ? 4 /* digits */ : 0;
+			f.secureTextEntry = i == 3;
+			[all addObject:f];
+		}
+		_fields = all;
+		_tls = [[UISwitch alloc] initWithFrame:CGRectZero];
+		_tls.on = [c[@"tls"] boolValue];
+	}
+	return self;
+}
+- (void)viewDidLoad
+{
+	[super viewDidLoad];
+	self.title = @"Home Assistant";
+	((UINavigationItem *)self.navigationItem).rightBarButtonItem =
+		[[UIBarButtonItem alloc] initWithBarButtonSystemItem:3 /* save */ target:self action:@selector(store)];
+}
+- (void)store
+{
+	NSMutableDictionary *d = [@{@"tls": _tls.on ? @YES : @NO} mutableCopy];
+	for (int i = 0; i < 6; i++) {
+		NSString *t = _fields[i].text ?: @"";
+		if (i != 3)
+			t = [t stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+		if (i == 1)
+			d[@"port"] = @(t.length ? t.intValue : 1883);
+		else if (i != 3 || t.length)            /* an empty password: as it is */
+			d[brokerKeys[i]] = t;
+	}
+	if (_on)
+		d[@"on"] = @YES;
+	NSString *wrong = [_mqtt change:d byNetwork:NO];
+	if (!wrong) {
+		[self.navigationController popViewControllerAnimated:YES];
+		return;
+	}
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:@"That does not look right" message:wrong preferredStyle:UIAlertControllerStyleAlert];
+	[a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+	[self presentViewController:a animated:YES completion:nil];
+}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return 6; }
+- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return s == 1 ? 2 : 1; }
+- (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s
+{
+	return @[@"MQTT broker", @"Port", @"User name", @"Password", @"Name of this frame", @"Discovery prefix"][s];
+}
+- (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s
+{
+	return s == 1 ? @"Without encryption, whoever can listen in your network can read the password. With it, often on port 8883, the broker needs a certificate this device trusts."
+		: s == 5 ? @"Leave it as it is, unless you changed it in Home Assistant." : nil;
+}
+- (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)p
+{
+	UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:0 reuseIdentifier:nil];
+	c.selectionStyle = UITableViewCellSelectionStyleNone;
+	if (p.row) {
+		c.textLabel.text = @"Encrypted (TLS)";
+		c.accessoryView = _tls;
+	} else {
+		[c.contentView addSubview:_fields[p.section]];
+	}
+	return c;
+}
+@end
+
 @implementation SettingsController {
 	Store *_store;
 	NSMutableDictionary<NSNumber *, UILabel *> *_values;
@@ -135,6 +229,11 @@ enum { T_SECONDS = 1, T_FADE, T_SHUFFLE, T_SYNC, T_NIGHT, T_FROM, T_TO, T_LIMIT,
 		[self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:REMOTE] atScrollPosition:1 animated:NO];
 		[self.tableView layoutIfNeeded];
 	}
+}
+- (void)editBroker { [self editBroker:NO]; }
+- (void)editBroker:(BOOL)on
+{
+	[self.navigationController pushViewController:[[BrokerController alloc] initWithMqtt:_mqtt on:on] animated:YES];
 }
 - (void)editMix:(Mix *)mix
 {
@@ -205,6 +304,11 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 		_sure = NO;
 		[self performSelector:@selector(refresh) withObject:nil afterDelay:0.4];
 		return;
+	} else if (s.tag == T_HOME) {
+		if ([_mqtt change:@{@"on": s.on ? @YES : @NO} byNetwork:NO])    /* no broker yet */
+			[self editBroker:YES];
+		[self performSelector:@selector(refresh) withObject:nil afterDelay:0.4];
+		return;
 	} else if (row >= 0 && row < (NSInteger)_store.sources.count) {
 		_store.sources[row].enabled = s.on;
 		if (s.on && self.syncNow)
@@ -270,6 +374,7 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 	case SLIDESHOW: return 3;
 	case SYNC:      return 3;
 	case NIGHT:     return 3;
+	case HOME:      return 2;
 	case REMOTE:    return _remote.on ? 5 : 1;
 	default:        return 1;
 	}
@@ -284,6 +389,7 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 	case SLIDESHOW: return @"Slideshow";
 	case SYNC:      return @"New photos";
 	case NIGHT:     return @"Dark at night";
+	case HOME:      return @"Home Assistant";
 	case REMOTE:    return @"Remote control";
 	default:        return @"Use this iPad for something else";
 	}
@@ -299,6 +405,8 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 		return _store.streamingText ?: @"Automatic uses the free space but leaves 2 GB. Albums that do not fit are streamed ahead: a part of each is kept here and replaced as it is shown.";
 	if (s == SYNC)
 		return @"After 15 minutes without a server, a red line at the top says so. Turn it off to use the frame where the server is never available; photos on this iPad keep playing.";
+	if (s == HOME)
+		return @"Shows this frame in Home Assistant through an MQTT broker, with the albums to pick from and buttons to page, pause and check for new photos.";
 	if (s == REMOTE)
 		return @"Lets a computer in your home network that has the token control this frame and change its settings. Encrypted with a key made on this device, so programs have to be told to accept that key. For the home network only: never open it to the internet.";
 	if (s == LEAVE)
@@ -349,6 +457,10 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 		if (r == 1)
 			return [self cell:@"From" step:T_FROM value:_store.nightStart from:0 to:1410 by:30];
 		return [self cell:@"Until" step:T_TO value:_store.nightEnd from:0 to:1410 by:30];
+	case HOME:
+		if (r == 0)
+			return [self cell:@"Show in Home Assistant" detail:_mqtt.status toggle:T_HOME on:_mqtt.on];
+		return [self cell:@"Broker and name\u2026" detail:[_mqtt.settings[@"host"] length] ? _mqtt.settings[@"host"] : nil toggle:0 on:NO];
 	case REMOTE: {
 		NSString *ip = [Remote address], *token = _remote.token, *pin = _remote.pin ?: @"\u2026", *address = ip ? [NSString stringWithFormat:@"https://%@:%d", ip, REMOTE_PORT] : @"No network";
 #ifdef SCREENS                          /* the same in every picture */
@@ -406,6 +518,8 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 		if (self.syncNow)
 			self.syncNow();
 		[self refresh];
+	} else if (p.section == HOME && p.row == 1) {
+		[self editBroker:NO];
 	} else if (p.section == REMOTE && p.row == 4) {
 		if (_sure)
 			[_remote renew];

@@ -10,6 +10,7 @@ public class RemoteTest {
     static final BlockingQueue<Runnable> main = new LinkedBlockingQueue<>();
     static Store store;
     static Remote remote;
+    static Mqtt mqtt;
     static int photo = 1;
     static boolean paused, stuck;
 
@@ -30,6 +31,7 @@ public class RemoteTest {
             if (b.equals("previous")) photo--;
             if (b.equals("pause")) paused = true;
             if (b.equals("resume")) paused = false;
+            if (b.matches("album|settings")) mqtt.changed(true);
             if (b.equals("check")) store.sync(1024, 768, null);
             return null;
         }
@@ -43,8 +45,18 @@ public class RemoteTest {
         case "off": remote.set(false); break;
         case "renew": remote.renew(); break;
         case "stuck": stuck = true; break;
+        case "away": mqtt.stop(); break;
+        case "start": mqtt.start(); break;
+        case "changed": mqtt.changed(false); break;
+        case "mqtt": say(Json.write(mqtt.settings()).replace("\n", " ")); return;
         case "token": say(remote.token() == null ? "none" : remote.token()); return;
         case "pin": say(remote.pin() == null ? "none" : remote.pin()); return;
+        }
+        if (l.startsWith("mqtt ")) {
+            @SuppressWarnings("unchecked") Map<String, Object> some = (Map<String, Object>) Json.parse(l.substring(5));
+            String wrong = mqtt.change(some, false);
+            say(wrong == null ? "ok" : wrong);
+            return;
         }
         say("ok");
         if (l.startsWith("hang "))
@@ -54,6 +66,9 @@ public class RemoteTest {
     public static void main(String[] v) throws Exception {
         store = new Store(new File(v[1]), main::add);
         remote = new Remote(store, main::add, frame, Integer.parseInt(v[0]));
+        remote.mqtt = mqtt = new Mqtt(store, main::add, frame, v.length > 2 ? Double.parseDouble(v[2]) : 1);
+        mqtt.start();
+        store.listener = () -> mqtt.changed(false);
         Thread t = new Thread(() -> {
             try (BufferedReader in = new BufferedReader(new InputStreamReader(System.in))) {
                 for (String l; (l = in.readLine()) != null; ) { String x = l; main.add(() -> run(x)); }

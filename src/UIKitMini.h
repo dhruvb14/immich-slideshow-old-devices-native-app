@@ -99,6 +99,7 @@ void UIGraphicsEndImageContext(void);
 @end
 @interface UITextField : UIControl
 @property(copy, nullable) NSString *text, *placeholder;
+@property(getter=isSecureTextEntry) BOOL secureTextEntry;
 @property NSInteger keyboardType, autocorrectionType, autocapitalizationType, clearButtonMode;
 @end
 

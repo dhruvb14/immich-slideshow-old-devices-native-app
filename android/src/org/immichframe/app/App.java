@@ -11,6 +11,7 @@ import java.util.Map;
 public class App extends Application implements Remote.Frame {
     Store store;
     Remote remote;
+    Mqtt mqtt;
     FrameActivity screen;               /* null when there is none */
     private final double started = System.currentTimeMillis() / 1000;
     private final long startedUp = SystemClock.elapsedRealtime();
@@ -26,6 +27,7 @@ public class App extends Application implements Remote.Frame {
         Keeper.watch(this);
         ended = Keeper.lastEnd(this);
         remote = new Remote(store, main::post, this, Remote.PORT);
+        mqtt = remote.mqtt = new Mqtt(store, main::post, this, 1);
     }
 
     /* ---- for the remote control ---- */
