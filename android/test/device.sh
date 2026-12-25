@@ -50,12 +50,14 @@ calm() { ok "no crash so far" "! sh_ cat /data/data/$PKG/files/app.log | grep -A
 front() { sh_ dumpsys activity activities | grep -E "mFocusedActivity|mResumedActivity|topResumedActivity|ResumedActivity:" | grep $PKG >/dev/null; }
 within() { local i; for i in $(seq "$1"); do if front && [ "$(pid)" != "${2:-}" ]; then echo "     ($i s)"; return 0; fi; sleep 1; done; return 1; }
 
-boot() { sh_ cat /proc/sys/kernel/random/boot_id 2>/dev/null || true; }
+# After a restart adb can hang for ever (Android 8): give up after 10 s and connect anew.
+boot() { perl -e 'alarm 10; exec @ARGV' adb ${SERIAL:+-s $SERIAL} shell cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d "\r" || a reconnect >/dev/null 2>&1 || true; }
 reboot_() {     # and wait until it is another boot, and done
 	local was now; was=$(boot); a reboot
 	for _ in $(seq 120); do
 		sleep 2; now=$(boot)
-		if [ -n "$now" ] && [ "$now" != "$was" ] && [ "$(sh_ getprop sys.boot_completed 2>/dev/null || true)" = 1 ]; then return; fi
+		if [ -n "$now" ] && [ "$now" != "$was" ] && [ "$(sh_ getprop sys.boot_completed 2>/dev/null || true)" = 1 ]; then
+			a root >/dev/null 2>&1 || true; sleep 2; a wait-for-device; return; fi
 	done
 	echo "it did not start again" >&2; exit 2
 }
@@ -91,14 +93,23 @@ fi
 sh_ pm disable $PKG/$PKG.Home >/dev/null       # pm clear leaves it on
 config 1000 3600 ',"offlineMinutes":0'         # a limit well below any emulator's free space
 shot photo
-sh_ input tap 400 600; shot bar 1
+sh_ input tap 400 600; shot bar 1; ok "a tap shows the bar" "! same photo bar"
 sh_ input tap 400 600; shot x 1; ok "a second tap hides the bar" "same photo x"
 sh_ input swipe 600 600 200 600 100; shot x; ok "a swipe shows the next photo" "! same photo x"
 sh_ input swipe 200 600 600 600 100; shot x; ok "a swipe back the one before" "same photo x"
 for p in settings storage mix source albums; do panel $p $p; done
-sh_ settings put system user_rotation 1 >/dev/null; shot photo-landscape 4
+turn() {        # turn 0|1 WIDTHxHEIGHT: a busy emulator now and then stays as it was
+	for _ in 1 2 3 4 5; do
+		sh_ "settings put system accelerometer_rotation 0; settings put system user_rotation $1" >/dev/null; sleep 2
+		if sh_ dumpsys window displays | grep "cur=$2 " >/dev/null; then return; fi
+		echo "     not turned to $2: by itself $(sh_ settings get system accelerometer_rotation), to $(sh_ settings get system user_rotation)"
+		sh_ settings put system user_rotation 0 >/dev/null; sleep 1
+	done
+	echo "FAIL the emulator does not turn"; bad=1
+}
+turn 1 1280x800; shot photo-landscape 4
 panel settings settings-landscape
-sh_ settings put system user_rotation 0 >/dev/null; sleep 2
+turn 0 800x1280
 N=1 config 1000 3600 ',"offlineMinutes":0'     # one photo: which one is next depends on the timing
 server down=1; sh_ am force-stop $PKG; open --ez fixedDates true; shot offline 8
 calm

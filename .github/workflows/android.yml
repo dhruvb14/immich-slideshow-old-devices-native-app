@@ -1,7 +1,13 @@
 name: Android
 on:
   push:
+    branches: [main]
+    paths-ignore: ['**.md']
   pull_request:
+    paths-ignore: ['**.md']
+concurrency:             # a newer push replaces the run of the one before
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -22,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [21, 34]           # Android 5.0 and 14
+        api: [21, 23, 25, 26, 29, 31, 34, 36]    # Android 5.0, 6, 7.1, 8, 10, 12, 14, 16; as in android/test/versions
         what: [screens, staying]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

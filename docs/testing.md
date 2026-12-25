@@ -1,5 +1,9 @@
 # Testing
 
+**Before every push: `test/all.sh`**, on a Mac. It runs everything below but the real
+device, in parallel, and ends with "all passed" or what failed. `test/all.sh 21 34`
+limits it to those Android versions.
+
 | What | How |
 |---|---|
 | Settings, syncing, albums, storage limit, streaming ahead, offline | `test/run.sh`, on a Mac against a fake server (`test/server.py`) |
@@ -11,9 +15,15 @@
 | Android: comes back after a crash, a hang, a kill, a restart | `android/test/device.sh staying` |
 | Screens on the real device | `./snapshot.sh IPAD_IP [settings\|storage\|albums\|mix]` |
 
-GitHub Actions runs all but the real device on every push and pull request
-(`.github/workflows/ios.yml` and `android.yml`, with Android 5.0 and 14) and keeps the built app and the pictures as
-downloads.
+GitHub Actions runs the same for pull requests and on `main`
+(`.github/workflows/ios.yml` and `android.yml`), not when only `*.md` files changed,
+and keeps the built apps and the pictures as downloads. It has few Macs: a job that
+waited 15 minutes for one is cancelled, which is not a failed test; run it again.
+
+The Android versions are 5.0, 6, 7.1, 8.0, 10, 12, 14 and 16, listed in
+`android/test/versions`. Each needs its emulator image once, 2 to 4 GB:
+`sdkmanager "emulator" "system-images;android-21;default;arm64-v8a"`, with `x86_64` on
+an Intel computer.
 
 ## The fake server
 
@@ -55,4 +65,4 @@ No hosted machine has an iOS 9 device, so try those on an iPad before a release.
 One trap: iOS 9 crashes on `dictionary[key] = nil`, which newer systems accept.
 
 **Android:** what makers change, such as battery savers that end apps, and versions
-other than 5.0 and 14.
+other than those above.

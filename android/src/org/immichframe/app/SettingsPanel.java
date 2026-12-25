@@ -112,7 +112,7 @@ final class SettingsPanel extends Panel {
 
         section("New photos");
         stepper("Check for new photos", store.syncMinutes, 5, 1440, 5, false, v -> "every " + (int) v + " minutes", v -> { store.syncMinutes = (int) v; store.save(); });
-        row(store.syncing() ? "Checking\u2026" : "Check now", null, null, () -> { frame.syncNow(); refresh(); });
+        row(store.syncing() && !Store.fixedDates ? "Checking\u2026" : "Check now", null, null, () -> { frame.syncNow(); refresh(); });
         toggle("Show \u201cServer offline\u201d", null, store.offlineBanner, v -> { store.offlineBanner = v != 0; store.save(); }, null);
         footer("After 15 minutes without a server, a red line at the top says so. Turn it off to use the frame where the server is never available; saved photos keep playing.");
 

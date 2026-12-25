@@ -12,6 +12,7 @@ PATH=$PATH:$SDK/cmdline-tools/latest/bin
 echo no | avdmanager create avd --force -n "frame$API-$PORT" -k "system-images;android-$API;default;$ARCH" >/dev/null 2>&1 || { echo "no system image for Android API $API here" >&2; exit 2; }
 printf 'hw.ramSize=2048\nhw.lcd.width=800\nhw.lcd.height=1280\nhw.lcd.density=160\ndisk.dataPartition.size=6G\n' >> "$ANDROID_AVD_HOME/frame$API-$PORT.avd/config.ini"
 nohup emulator -avd "frame$API-$PORT" -port "$PORT" -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > build/android/emulator-$PORT.log 2>&1 &
+echo $! > build/android/emulator-$PORT.pid
 for _ in $(seq 150); do
 	[ "$(adb -s emulator-$PORT shell getprop sys.boot_completed 2>/dev/null </dev/null | tr -d '\r')" = 1 ] && { echo "ready: emulator-$PORT"; exit; }
 	sleep 2

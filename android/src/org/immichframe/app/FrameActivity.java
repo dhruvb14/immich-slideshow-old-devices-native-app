@@ -1,6 +1,7 @@
 package org.immichframe.app;
 
 import android.app.Activity;
+import android.app.KeyguardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
@@ -20,6 +21,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
@@ -64,8 +66,10 @@ public class FrameActivity extends Activity {
         super.onCreate(b);
         store = ((App) getApplication()).store;
         Window win = getWindow();
-        win.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
-                | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON | WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD);
+        int flags = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON;
+        if (!lockIsFragile())
+            flags |= WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED | WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD;
+        win.addFlags(flags);
         if (Build.VERSION.SDK_INT >= 28)
             win.getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
 
@@ -227,8 +231,22 @@ public class FrameActivity extends Activity {
             showNow();
     }
 
+    /* Android 8.0 without on-screen buttons: its System UI crashes when anything shows
+       above the lock screen.  There the frame asks for the lock to open instead. */
+    private boolean lockIsFragile() {
+        return Build.VERSION.SDK_INT == 26 && ViewConfiguration.get(this).hasPermanentMenuKey();
+    }
+
+    private void openLock() {
+        KeyguardManager k = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        if (running && k.isKeyguardLocked())
+            k.requestDismissKeyguard(this, null);
+    }
+
     @Override protected void onStart() {
         super.onStart();
+        if (lockIsFragile())
+            main.postDelayed(this::openLock, 1000);     /* it counts only once this is in front */
         running = true;
         Keeper.expect(this);
         store.listener = this::storeChanged;

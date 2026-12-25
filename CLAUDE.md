@@ -1,0 +1,37 @@
+# Working on this repository
+
+Two native apps, `src/` for the iPad (iOS 9) and `android/`, that should keep the
+same features. See README.md, docs/features.md and docs/testing.md.
+
+## Before every push
+
+**Run `test/all.sh` and push only when it ends with "all passed".** GitHub's Mac and
+Android machines are slow, so they confirm what already passed here; they are not the
+place to find out. This includes the screenshot tests.
+
+- Run it on the commit you are about to push. Changed something after it? Run it again.
+  Only text in `*.md` files changed: not needed.
+- While working, run just the part you need: `test/run.sh`, `test/screens.sh`,
+  `android/test/run.sh`, or `test/all.sh 21` for one Android version.
+- Something fails: find out why. Do not skip it, raise a limit, or accept new
+  pictures (`update`) without having looked at them.
+- A missing Android image: `sdkmanager "system-images;android-API;default;arm64-v8a"`
+  (`x86_64` on an Intel computer). `android/test/versions` lists the ones needed; keep
+  it the same as in `.github/workflows/android.yml`.
+
+## When GitHub has no Mac free
+
+It cancels a job that waited 15 minutes ("not acquired by Runner"). That is not a
+failed test: `gh run rerun RUN --failed`. If it still gets none, the PR can be merged on
+the local run. Say so in a comment on the PR: the commit, and the last line of
+`test/all.sh` run on exactly that commit. Never for a job that ran and failed.
+
+## Never in the repository
+
+Server addresses, IP addresses, names of people or computers, passwords, signing keys.
+`sources.local.json` is for your own servers, and git ignores it. The tests use a fake
+server on 127.0.0.1.
+
+## Real devices
+
+`android/test/device.sh` erases the app's settings, so it runs on emulators only.

@@ -14,7 +14,7 @@ restart. The same app, with the same screens and settings, for two systems:
 | | iPad | Android |
 |---|---|---|
 | **Works on** | iPad 2 with iOS 9.0 to 9.3.6 | Android 5.0 and newer, also the Go edition, any processor |
-| **Tested on** | iOS 9.3.5 (Wi-Fi model, iPad2,1, A1395); the others should work the same | a tablet with Android 14 Go, and an emulator with Android 5.0 |
+| **Tested on** | iOS 9.3.5 (Wi-Fi model, iPad2,1, A1395); the others should work the same | a tablet with Android 14 Go, and emulators with Android 5.0, 6, 7.1, 8.0, 10, 12, 14 and 16 |
 | **Needs** | a [jailbreak](#part-1-jailbreak-the-ipad), once | nothing special, no root |
 | **Get it** | [download](#download), or build it on a Mac | [download](#download), or build it on a Mac or Linux |
 
@@ -535,8 +535,9 @@ On the iPad:
 **Releases.** A version tag builds and publishes both apps:
 [docs/releasing.md](docs/releasing.md).
 
-**Testing.** GitHub runs the tests, the build and a screenshot comparison on every
-push, against a fake server with made-up photos: [docs/testing.md](docs/testing.md).
+**Testing.** `test/all.sh` runs every test on a Mac: the logic, the builds and a
+screenshot comparison, against a fake server with made-up photos. GitHub repeats
+them for each pull request: [docs/testing.md](docs/testing.md).
 
 </details>
 
