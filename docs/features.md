@@ -56,7 +56,7 @@ ahead** by itself and Settings says so:
   ones, at every check and as soon as a quarter of an album's share was shown.
 - A photo is deleted only when its replacement has arrived. Without a server
   nothing is deleted: the saved ones play, then start over.
-- In time every photo of the album comes by.
+- In time every photo of the album comes by, each once before any comes back.
 
 To have whole albums again, raise the limit or remove the photos of a source.
 Streaming ends by itself when everything fits. Photos of sources that are off
@@ -80,10 +80,16 @@ frame that lives where the server cannot be reached. `offlineMinutes` in
 *Settings > Slideshow:* time per photo, crossfade, shuffle. Without shuffle the
 photos come in a fixed order.
 
-A photo comes back only after all the others of what is showing were shown.
-**Android** remembers this across restarts, turning the device and switching albums.
-**iOS** starts a new round then
-([issue 1](https://github.com/dhruvb14/immich-slideshow-old-devices-native-app/issues/1)).
+A photo comes back only after all the others of what is showing were shown. The app
+remembers which were, per source, also after a restart, turning the device, picking
+another album or closing Settings.
+
+- Photos that arrive during a round still get their turn in it.
+- The last photo of a round is not the first of the next.
+- *Previous* goes back to photos already shown.
+- It is saved once a minute: after a power cut, the last minute may come again.
+- When an album is streamed ahead, the round includes the photos of it that are not
+  here yet. Without a server the saved ones make a round.
 
 ## Dark at night
 
@@ -119,7 +125,7 @@ one before, it stops being the home screen, so that the device stays usable.
 |---|---|
 | `config.json` | everything in Settings |
 | `state.json` | per source: last check, error, share, place in the album |
-| `seen.json` | photos already shown, while streaming ahead |
+| `seen.json` | per source: photos shown in this round |
 | `cache/<source>/<width>x<height>/<photo>.jpg` | the photos |
 | `app.log` | checks and errors |
 

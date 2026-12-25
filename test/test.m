@@ -15,6 +15,20 @@ static BOOL check(Store *s) {
 }
 static BOOL there(NSString *p) { return [[NSFileManager defaultManager] fileExistsAtPath:p]; }
 static NSUInteger count(Store *s) { return [s photosForSize:L].count; }
+static NSString *key(NSString *p) { return [NSString stringWithFormat:@"%@/%@", p.pathComponents[p.pathComponents.count - 3], p.lastPathComponent]; }
+static NSString *last;          /* the last one shown */
+static void showAll(Store *s) { for (NSString *p in [s photosForSize:L]) { [s shown:p]; last = key(p); } }
+/* Shows n photos, asking anew for each, as after a turn.  How many different ones; 0
+   when one came twice in a row. */
+static int play(Store *s, int n) {
+	NSMutableSet *all = [NSMutableSet new];
+	for (int i = 0; i < n; i++) {
+		NSString *p = [s photosForSize:i % 2 ? CGSizeMake(L.height, L.width) : L].firstObject;
+		if (!p || [key(p) isEqual:last]) return 0;
+		[s shown:p]; [all addObject:last = key(p)];
+	}
+	return (int)all.count;
+}
 static NSDate *at(int h, int m) {
 	time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm); tm.tm_hour = h; tm.tm_min = m; return [NSDate dateWithTimeIntervalSince1970:mktime(&tm)];
 }
@@ -105,8 +119,79 @@ int main(int c, char **v) { @autoreleasepool {
 	[s removeSource:y];
 	OK(!s.mixes.count && [s.showing isEqual:ShowAll] && count(s) == 6, "an empty mix goes, all albums instead");
 	(void)z;
+	/* a round: every photo once */
+	NSString *base = [NSString stringWithFormat:@"http://127.0.0.1:%@/frame/?album_id=a1", port], *seen = [dir stringByAppendingString:@"/seen.json"];
+	[s.sources removeAllObjects];
+	Source *p6 = [s addSourceNamed:@"Six" url:base], *p2 = [s addSourceNamed:@"Two" url:[base stringByAppendingString:@"&n=2"]];
+	check(s);
+	NSData *saved = [NSData dataWithContentsOfFile:seen];
+	OK(play(s, 5) == 5 && (saved == nil || [saved isEqual:[NSData dataWithContentsOfFile:seen]]), "5 of 8 shown: not written for each");
+	[s saveSeen];
+	[s save]; s = [[Store alloc] initWithFolder:dir]; p6 = s.sources[0]; p2 = s.sources[1];
+	OK(count(s) == 3 && [s photosForSize:T].count == 3 && [s countForSize:L] == 8, "the other 3 are left, also after a restart and a turn");
+	s.showNow = p2.sid;
+	showAll(s);
+	s.showNow = p6.sid;
+	NSUInteger left = count(s);
+	s.showNow = nil;
+	OK(left && count(s) == left, "what was shown in one album is not repeated in all albums");
+	p2.url = [base stringByAppendingString:@"&n=3"]; check(s);
+	OK(count(s) == left + 1, "a photo that arrives meanwhile still gets its turn");
+	showAll(s);
+	OK(count(s) == 9, "all shown: a new round with all");
+	int rounds = 0;
+	showAll(s);
+	for (int i = 0; i < 20; i++) rounds += play(s, 9) == 9;
+	OK(rounds == 20, "20 rounds: each has every photo once, none twice in a row");
+	s.showDefault = p2.sid;
+	p2.url = [base stringByAppendingString:@"&n=2"]; for (int i = 0; i < 3; i++) check(s);
+	showAll(s);
+	int same = 0;
+	for (int i = 0; i < 20; i++) {
+		NSString *last = nil;
+		for (NSString *p in [s photosForSize:L]) [s shown:last = p];
+		[s saveSeen]; [s save]; s = [[Store alloc] initWithFolder:dir];
+		same += [key([s photosForSize:T][0]) isEqual:key(last)];
+	}
+	OK(count(s) == 2 && !same, "a round does not begin with the last of the one before, also after a restart and a turn");
+	p6 = s.sources[0]; p2 = s.sources[1];
+	p2.url = [base stringByAppendingString:@"&n=1"]; for (int i = 0; i < 3; i++) check(s);
+	showAll(s);
+	OK(count(s) == 1, "a single photo comes again");
+	s.showDefault = p6.sid; s.shuffle = NO;
+	showAll(s);
+	NSMutableArray *order = [NSMutableArray new];
+	for (int i = 0; i < 6; i++) { NSString *p = [s photosForSize:L][0]; [order addObject:p.lastPathComponent]; [s shown:p]; last = key(p); }
+	OK([order isEqual:[order sortedArrayUsingSelector:@selector(compare:)]] && count(s) == 6, "without shuffle: in order");
+	s.shuffle = YES;
+	[[NSString stringWithFormat:@"{\"%@\": [\"photo-000\", \"photo-004\"], \"gone\": [\"x\"]}", p6.sid] writeToFile:seen atomically:YES encoding:4 error:NULL];
+	[s save]; s = [[Store alloc] initWithFolder:dir]; last = nil;           /* it does not say which was the last */
+	OK(count(s) == 4 && play(s, 4) == 4 && count(s) == 6, "seen.json of an older version");
+
+	/* one album streamed ahead, with a whole one */
+	[s.sources removeAllObjects];
+	s.showDefault = ShowAll;
+	[s addSourceNamed:@"Big" url:[base stringByAppendingString:@"&n=40"]]; [s addSourceNamed:@"Small" url:[base stringByAppendingString:@"&n=2"]];
+	s.limitMB = 0.101;
+	check(s);
+	OK(s.streaming && count(s) == 10, "8 of 40 photos and 2 of 2 are here");
+	for (int r = 1; r < 3; r++) {
+		NSMutableSet *all = [NSMutableSet new];
+		for (int i = 0; i < 42; i++) {
+			NSString *p = [s photosForSize:L][0];
+			[s shown:p]; [all addObject:key(p)];
+			if (i % 2) check(s);
+			if (i == 21) { [s saveSeen]; [s save]; s = [[Store alloc] initWithFolder:dir]; }
+		}
+		OK(all.count == 42, "round %d: all 42 once, those that made room do not come back in it", r);
+	}
+	set(@"down=1"); count(s);
+	OK(play(s, 4) == 4, "server down");
+	[s saveSeen]; [s save]; s = [[Store alloc] initWithFolder:dir];
+	OK(!check(s) && count(s) == 6 && play(s, 6) == 6 && count(s) == 10, "the 10 that are here make a round, also after a restart");
+	set(@"down=0");
+
 	/* streaming ahead: a fake photo is 5004 bytes, so 0.101 MB holds 10 in both orientations */
-	NSString *base = [NSString stringWithFormat:@"http://127.0.0.1:%@/frame/?album_id=a1", port];
 	[s.sources removeAllObjects];
 	s.showDefault = ShowAll;
 	Source *big = [s addSourceNamed:@"Big" url:[base stringByAppendingString:@"&n=40"]];
@@ -119,14 +204,13 @@ int main(int c, char **v) { @autoreleasepool {
 	OK([s photosForSize:L].count == 6 && count(s) == 6 && [s countForSize:L] == 10 && s.wantsMore, "4 shown: the other 6 come first");
 	OK(check(s) && [s countForSize:L] == 10 && count(s) == 10 && !there(before[0]) && !there(before[3]) && there(before[4]) && !s.wantsMore, "4 new ones took their place");
 	NSMutableSet *ever = [NSMutableSet new];
-	s.shuffle = NO;         /* the oldest first */
-	for (int i = 0; i < 40; i++) {
+	for (int i = 0; i < 4; i++) [ever addObject:[before[i] lastPathComponent]];
+	for (int i = 0; i < 9; i++) {
 		for (NSString *p in [[s photosForSize:L] subarrayWithRange:NSMakeRange(0, 4)]) { [ever addObject:p.lastPathComponent]; [s shown:p]; }
 		check(s);
 	}
-	OK(ever.count == 40, "all 40 come by in time");
-	s.shuffle = YES;
-	for (NSString *p in [s photosForSize:L]) [s shown:p];
+	OK(ever.count == 40 && !s.wantsMore, "all 40 come by, each once");
+	showAll(s);
 	set(@"down=1");
 	OK(!check(s) && count(s) == 10 && there([s photosForSize:L][9]), "server down, all shown: they start over, none is deleted");
 	[s save]; s = [[Store alloc] initWithFolder:dir]; big = s.sources[0];
