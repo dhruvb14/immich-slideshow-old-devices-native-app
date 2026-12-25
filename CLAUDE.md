@@ -27,6 +27,11 @@ failed test: `gh run rerun RUN --failed`. If it still gets none, the PR can be m
 the local run. Say so in a comment on the PR: the commit, and the last line of
 `test/all.sh` run on exactly that commit. Never for a job that ran and failed.
 
+## Releases
+
+The owner publishes them on GitHub's Releases page ([docs/releasing.md](docs/releasing.md)).
+Never create or push a tag, or create a release.
+
 ## Never in the repository
 
 Server addresses, IP addresses, names of people or computers, passwords, signing keys.

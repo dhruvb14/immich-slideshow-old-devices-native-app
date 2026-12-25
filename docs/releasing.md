@@ -3,16 +3,21 @@
 Both apps have the version in the file `VERSION`, such as `1.2.3`. On Android it
 is also the version code 10203, so each part stays below 100.
 
-1. Change `VERSION`, commit, and get it onto `main`.
-2. Tag it with the same version and push the tag:
+1. Change `VERSION` in a pull request and merge it.
+2. On GitHub: **Releases**, **Draft a new release**.
+3. **Choose a tag**: type `v` and the version, such as `v1.2.3`, and pick **Create new
+   tag on publish**. The target is `main`.
+4. Title: `Photo Frame 1.2.3`. **Generate release notes** writes the changelog from the
+   merged pull requests, to edit as you like. Without any text it is written for you.
+5. **Publish release**.
 
-   ```bash
-   git tag "v$(cat VERSION)" && git push origin "v$(cat VERSION)"
-   ```
+GitHub then tests and builds both apps (`.github/workflows/release.yml`) and adds
+`PhotoFrame-1.2.3.apk` and `PhotoFrame-1.2.3-ios9.deb` to the release, some minutes
+later. The *Release* run under **Actions** shows how far it is. It adds nothing when the
+tag and `VERSION` differ, or an APK signed with another key.
 
-GitHub then tests and builds both (`.github/workflows/release.yml`) and publishes a
-release with `PhotoFrame-VERSION.apk` and `PhotoFrame-VERSION-ios9.deb`. It stops when
-the tag and `VERSION` differ, or when the APK is signed with another key.
+Only one file there? GitHub had no Mac free, or that build failed: open the run and
+press **Re-run failed jobs**.
 
 ## The Android signing key
 

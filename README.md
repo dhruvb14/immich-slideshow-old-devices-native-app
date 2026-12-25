@@ -532,7 +532,7 @@ On the iPad:
     /var/log/immichframe-keeper.log           restarts and why
     /var/mobile/Library/ImmichFrame/          config.json, state.json, app.log, cache/
 
-**Releases.** A version tag builds and publishes both apps:
+**Releases.** Publishing a release on GitHub builds both apps and adds them:
 [docs/releasing.md](docs/releasing.md).
 
 **Testing.** `test/all.sh` runs every test on a Mac: the logic, the builds and a
