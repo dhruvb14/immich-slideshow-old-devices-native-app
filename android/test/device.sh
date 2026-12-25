@@ -136,16 +136,16 @@ server down=0; config 0.4 3600 ''; panel settings streaming; calm
 # the remote control: nothing listens until its switch is tapped
 F=$(a forward tcp:0 tcp:8181); api() { local m=$1 p=$2; shift 2; curl -sk -m 15 -X "$m" -H "Authorization: Bearer $T" "https://127.0.0.1:$F/api/$p" "$@"; }
 photo() { api GET state | tr -d '\n' | sed -n 's/.*"photo" *: *{\([^}]*\)}.*/\1/p'; }
-tap() {         # tap NAME, of a switch, or the text of a row
+at() {          # at NAME, of a switch, or the text of a row: where it is
 	sh_ uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1
-	local xy; xy=$(sh_ cat /data/local/tmp/ui.xml | tr '>' '\n' | grep -F "${2:-content-desc}=\"$1\"" | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' | awk 'NR == 1 {print int(($1 + $3) / 2), int(($2 + $4) / 2)}')
-	[ -n "$xy" ] || { echo "no \"$1\" on the screen"; return; }
-	sh_ input tap $xy
+	sh_ cat /data/local/tmp/ui.xml | tr '>' '\n' | grep -F "${2:-content-desc}=\"$1\"" | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' | awk 'NR == 1 {print int(($1 + $3) / 2), int(($2 + $4) / 2)}'
 }
+tap() { local xy; xy=$(at "$@" || true); [ -n "$xy" ] || { echo "FAIL no \"$1\" on the screen"; bad=1; return; }; sh_ input tap $xy; }
 config 1000 3600 ''; T=none
 ok "remote control: off at first" "! api GET state >/dev/null && ! sh_ ls /data/data/$PKG/files | grep remote.json >/dev/null"
 open --es panel remote; sleep 3; tap "Control over the network"; sleep 4; open --es panel none; panel remote remote; panel broker broker; panel certificate certificate
-T=$(sh_ cat /data/data/$PKG/files/remote.json | sed -n 's/.*"token": *"\([^"]*\)".*/\1/p')
+ok "the tap on its switch is not lost" "sh_ ls /data/data/$PKG/files | grep remote.json >/dev/null"
+T=$(sh_ cat /data/data/$PKG/files/remote.json | sed -n 's/.*"token": *"\([^"]*\)".*/\1/p' || true)
 for _ in $(seq 20); do was=$(photo || true); [ -n "$was" ] && break; sleep 0.5; done     # none while the first one loads
 ok "switched on: tells what is showing" '[ -n "$was" ]'
 ok "next" "api POST next | grep ok >/dev/null"; sleep 1
@@ -184,6 +184,14 @@ api POST mqtt -d '{"on": false}' >/dev/null; rm -f "$OUT"/mqtt*
 open --es panel remote; sleep 3; tap "Control over the network"; sleep 2; open --es panel none
 ok "switched off: nothing listens" "! api GET state >/dev/null"
 a forward --remove "tcp:$F" >/dev/null; calm
+# the list is drawn again while it looks for new photos: not under a finger
+open --es panel storage; sleep 3; now=$(at "Check now" text || true) it=$(at Shuffle || true) lost=0
+shuffle() { sh_ "grep -o '\"shuffle\":[^,}]*' /data/data/$PKG/files/config.json"; }
+for i in $(seq 15); do
+	was=$(shuffle); sh_ "input tap $now; sleep 0.$((i % 5 + 1)); input swipe $it $it 80; sleep 0.6"
+	[ "$(shuffle)" != "$was" ] || lost=$((lost + 1))
+done
+ok "quick taps in Settings: none of 15 is lost ($lost)" "[ $lost = 0 ]"; open --es panel none; calm
 rm -f "$OUT"/x*.png
 
 if [ "${1:-}" = update ]; then

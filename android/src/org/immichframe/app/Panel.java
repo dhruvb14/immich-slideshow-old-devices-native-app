@@ -9,6 +9,7 @@ import android.os.Bundle;
 import android.util.DisplayMetrics;
 import android.os.Build;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -34,6 +35,7 @@ class Panel extends Dialog {
     private final LinearLayout list;
     final ScrollView scroll;
     private LinearLayout card;
+    boolean touched;            /* a finger is on it */
 
     /** action: the button at the top right; null: Done */
     Panel(FrameActivity f, String title, String action) {
@@ -51,6 +53,13 @@ class Panel extends Dialog {
 
     int dp(float v) { return frame.dp(v); }
     void save() { dismiss(); }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        int a = e.getActionMasked();
+        touched = a != MotionEvent.ACTION_UP && a != MotionEvent.ACTION_CANCEL;
+        return super.dispatchTouchEvent(e);
+    }
+
     void fill() { }
 
     void refresh() {
