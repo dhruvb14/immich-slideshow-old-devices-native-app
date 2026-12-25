@@ -49,10 +49,13 @@ extern NSString *const ShowAll;
 - (NSString *)showing;
 + (NSString *)cleanURL:(NSString *)typed;           /* nil when it is not one */
 
-/* cached photos of what is showing, for a screen size, as file paths */
+/* Cached photos of what is showing, for a screen size, as file paths, in the order to
+   show them: those not shown yet in this round.  When there are none, a new round
+   begins with all. */
 - (NSArray<NSString *> *)photosForSize:(CGSize)size;
 - (NSUInteger)countForSize:(CGSize)size;
-- (void)shown:(NSString *)path;         /* one of them was on screen */
+- (void)shown:(NSString *)path;         /* one of them was on screen: not again until all the others were */
+- (void)saveSeen;                       /* now and then, not for every photo: flash wears out */
 - (void)drop:(NSString *)path;          /* one of them is damaged: fetch it again */
 - (NSString *)statusOf:(Source *)source;
 

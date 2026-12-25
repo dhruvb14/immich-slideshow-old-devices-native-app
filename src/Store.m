@@ -24,7 +24,8 @@ NSString *const ShowAll = @"all";
 @implementation Store {
 	/* @synchronized (_state) guards these */
 	NSMutableDictionary *_state;    /* sid -> {listed, lastOK, error, missing, quota, cursor} */
-	NSMutableDictionary<NSString *, NSMutableSet *> *_seen;         /* shown, of sources with a quota */
+	NSMutableDictionary<NSString *, NSMutableSet *> *_seen;         /* shown in this round, also when no longer here */
+	NSString *_last;                /* the last one shown, as "sid/photo" */
 	NSMutableDictionary<NSString *, NSNumber *> *_down;             /* uptime when it stopped answering */
 	NSSet *_live;                   /* sources that are on */
 	double _need, _room, _used;     /* bytes */
@@ -206,6 +207,7 @@ static BOOL isID(NSString *s)
 	for (NSString *k in seen)
 		if (kind(seen[k], [NSArray class]))
 			_seen[k] = [NSMutableSet setWithArray:seen[k]];
+	_last = kind(seen[@"/last"], [NSString class]);
 }
 
 - (NSString *)change:(NSDictionary *)some
@@ -568,7 +570,6 @@ static NSString *sizeName(CGSize s) { return [NSString stringWithFormat:@"%dx%d"
 		[fm removeItemAtPath:p error:NULL];
 		@synchronized (_names) { [_names[[sid stringByAppendingFormat:@"/%@", n]] removeObject:i]; }
 	}
-	@synchronized (_state) { [_seen[sid] removeObject:i]; }
 	return freed;
 }
 
@@ -582,18 +583,23 @@ static NSString *sizeName(CGSize s) { return [NSString stringWithFormat:@"%dx%d"
 		}
 }
 
-- (void)shown:(NSString *)path
+/* "sid/photo", the same for both orientations */
+static NSString *key(NSString *path)
 {
 	NSArray *p = path.pathComponents;
-	if (p.count < 4)
+	return p.count < 4 ? nil : [p[p.count - 3] stringByAppendingFormat:@"/%@", path.lastPathComponent.stringByDeletingPathExtension];
+}
+
+- (void)shown:(NSString *)path
+{
+	NSString *k = key(path), *sid = k.stringByDeletingLastPathComponent;
+	if (!k)
 		return;
-	NSString *sid = p[p.count - 3];
 	@synchronized (_state) {
-		if (!_state[sid][@"quota"])
-			return;
 		if (!_seen[sid])
 			_seen[sid] = [NSMutableSet new];
-		[_seen[sid] addObject:path.lastPathComponent.stringByDeletingPathExtension];
+		[_seen[sid] addObject:k.lastPathComponent];
+		_last = k;
 		_seenChanged = YES;
 	}
 }
@@ -603,8 +609,14 @@ static NSString *sizeName(CGSize s) { return [NSString stringWithFormat:@"%dx%d"
 	NSArray *showing = [self sourcesOf:self.showing];
 	@synchronized (_state) {
 		for (Source *s in showing) {
-			NSNumber *q = _state[s.sid][@"quota"];
-			if (q && _seen[s.sid].count * 4 >= MAX(q.unsignedIntegerValue, 4u))
+			NSUInteger q = [_state[s.sid][@"quota"] unsignedIntegerValue], listed = [_state[s.sid][@"listed"] unsignedIntegerValue], n = _seen[s.sid].count;
+			if (!q || n * 4 < MAX(q, 4u) || n >= listed)
+				continue;
+			NSMutableSet *have = [self idsOf:s.sid];
+			NSUInteger all = have.count;
+			[have intersectSet:_seen[s.sid]];
+			/* and some are neither here nor shown */
+			if (have.count * 4 >= MAX(q, 4u) && all + n - have.count < listed)
 				return YES;
 		}
 	}
@@ -641,19 +653,36 @@ static NSArray *after(NSString *cursor, NSArray *ids)
 
 - (NSArray<NSString *> *)photosForSize:(CGSize)size
 {
+	NSMutableArray *a = [self unseenForSize:size];
+	if (!a.count) {
+		@synchronized (_state) {
+			for (Source *s in [self sourcesOf:self.showing])
+				if (_seen[s.sid]) {
+					[_seen removeObjectForKey:s.sid];
+					_seenChanged = YES;
+				}
+		}
+		a = [self unseenForSize:size];
+	}
+	if (_shuffle)
+		for (NSUInteger i = a.count; i > 1; i--)
+			[a exchangeObjectAtIndex:i - 1 withObjectAtIndex:arc4random_uniform((unsigned)i)];
+	if (a.count > 1 && [key(a[0]) isEqual:_last])
+		[a exchangeObjectAtIndex:0 withObjectAtIndex:a.count - 1];
+	return a;
+}
+
+- (NSMutableArray *)unseenForSize:(CGSize)size
+{
 	NSMutableArray *a = [NSMutableArray new];
 	for (Source *s in [self sourcesOf:self.showing]) {
 		NSString *n = [self bestSize:size of:s.sid], *cursor = nil;
 		NSString *dir = [[self cacheOf:s.sid] stringByAppendingPathComponent:n];
-		NSSet *all = [self names:s.sid size:n];
+		NSMutableSet *all = [[self names:s.sid size:n] mutableCopy];
 		@synchronized (_state) {
-			if (_state[s.sid][@"quota"]) {  /* those not shown yet; again from the start when there are none */
+			if (_state[s.sid][@"quota"])
 				cursor = _state[s.sid][@"cursor"];
-				NSMutableSet *fresh = [all mutableCopy];
-				[fresh minusSet:_seen[s.sid] ?: [NSSet set]];
-				if (fresh.count)
-					all = fresh;
-			}
+			[all minusSet:_seen[s.sid] ?: [NSSet set]];
 		}
 		for (NSString *i in _shuffle ? all.allObjects : after(cursor, all.allObjects))
 			[a addObject:[dir stringByAppendingFormat:@"/%@.jpg", i]];
@@ -826,7 +855,6 @@ static NSString *bytes(double b)
 				want = [st[@"quota"] doubleValue] * one;
 			} else {
 				[st removeObjectsForKeys:@[@"quota", @"cursor"]];
-				[_seen removeObjectForKey:sid];
 			}
 			_state[sid] = st;
 		}
@@ -842,12 +870,12 @@ static NSString *bytes(double b)
 	}
 }
 
-/* With a quota: which photos to have next, and in old those that were shown and
-   can go, one for each new one.  Without: all. */
+/* With a quota: which photos to have next, none twice in a round, and in old those
+   that were shown and can go, one for each new one.  Without: all. */
 - (NSArray *)choose:(NSArray *)ids of:(NSString *)sid fresh:(NSMutableSet *)fresh old:(NSMutableArray *)old
 {
 	NSMutableDictionary *st;
-	NSMutableSet *have = [self idsOf:sid], *seen;
+	NSMutableSet *have = [self idsOf:sid], *seen, *skip;
 	@synchronized (_state) {
 		st = [_state[sid] mutableCopy];
 		seen = [_seen[sid] mutableCopy] ?: [NSMutableSet new];
@@ -856,6 +884,7 @@ static NSString *bytes(double b)
 		return ids ?: @[];
 	NSUInteger quota = [st[@"quota"] unsignedIntegerValue];
 	NSString *cursor = st[@"cursor"];
+	skip = [seen mutableCopy];
 	[seen intersectSet:have];
 	NSMutableSet *unseen = [have mutableCopy];
 	[unseen minusSet:seen];
@@ -881,11 +910,12 @@ static NSString *bytes(double b)
 		}
 		have = [self idsOf:sid];
 	}
+	[skip unionSet:have];
 	NSMutableArray *next = [keep mutableCopy];
 	for (NSString *i in after(cursor, ids ?: @[])) {
 		if (next.count >= quota)
 			break;
-		if ([have containsObject:i])
+		if ([skip containsObject:i])
 			continue;
 		[next addObject:i];
 		[fresh addObject:i];
@@ -1065,6 +1095,7 @@ static BOOL isImage(NSData *d)
 		if (c < needed)
 			continue;
 		[self delete:i of:sid];
+		@synchronized (_state) { [_seen[sid] removeObject:i]; }
 		[missing removeObjectForKey:i];
 		gone++;
 	}
@@ -1237,7 +1268,7 @@ static BOOL isImage(NSData *d)
 	return ok;
 }
 
-/* after a sync: what is used now, and which photos were shown */
+/* after a sync: what is used now */
 - (void)measure
 {
 	double used = 0;
@@ -1247,14 +1278,21 @@ static BOOL isImage(NSData *d)
 			files += [self countOf:sid size:n];
 		used += files * [self averageOf:sid];
 	}
+	@synchronized (_state) { _used = used; }
+	[self saveSeen];
+}
+
+- (void)saveSeen
+{
 	@synchronized (_state) {
-		_used = used;
 		if (!_seenChanged)
 			return;
 		_seenChanged = NO;
 		NSMutableDictionary *d = [NSMutableDictionary new];
 		for (NSString *sid in _seen)
 			d[sid] = _seen[sid].allObjects;
+		if (_last)
+			d[@"/last"] = _last;    /* no source has a slash in its id */
 		[self write:d to:@"seen.json"];
 	}
 }

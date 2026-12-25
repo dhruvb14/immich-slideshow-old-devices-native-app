@@ -33,7 +33,6 @@ import android.widget.TextView;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Calendar;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -400,17 +399,13 @@ public class FrameActivity extends Activity {
     /* ---- photos ---- */
 
     private String takeNext() {
-        if (queue.isEmpty()) {
+        if (queue.isEmpty())
             queue = store.photosFor(w, h);
-            if (store.shuffle)
-                Collections.shuffle(queue);
-            if (queue.size() > 1 && !shown.isEmpty() && queue.get(0).equals(shown.get(shown.size() - 1)))
-                Collections.swap(queue, 0, queue.size() - 1);
-        }
         while (!queue.isEmpty()) {
             String p = queue.remove(0);
             if (new File(p).exists())           /* or it made room for another */
                 return p;
+            store.drop(p);
         }
         return null;
     }
@@ -505,6 +500,8 @@ public class FrameActivity extends Activity {
             return;
         }
         if (b == null) {                /* deleted meanwhile, or damaged: the next one, soon */
+            if (new File(path).exists())
+                store.shown(path);      /* no memory for it: the round must end all the same */
             stopWaiting();
             waiting = true;
             main.postDelayed(advance, 500);

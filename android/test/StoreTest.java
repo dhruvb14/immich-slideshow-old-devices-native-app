@@ -35,6 +35,24 @@ public class StoreTest {
     static boolean there(String p) { return new File(p).exists(); }
     static int count(Store s) { return s.photosFor(W, H).size(); }
     static int turned(Store s) { return s.photosFor(H, W).size(); }
+    static String key(String p) { File f = new File(p); return f.getParentFile().getParentFile().getName() + "/" + f.getName(); }
+    static void showAll(Store s) { for (String p : s.photosFor(W, H)) { s.shown(p); last = key(p); } }
+    static Store again(Store s) throws Exception {      /* a restart */
+        s.saveSeen(); run(100); s.save();
+        return open(s.folder);
+    }
+    /** Shows n photos, asking anew for each, as after a turn.  How many different ones; 0
+        when one came twice in a row. */
+    static int play(Store s, int n) {
+        Set<String> all = new HashSet<>();
+        for (int i = 0; i < n; i++) {
+            List<String> l = i % 2 == 0 ? s.photosFor(W, H) : s.photosFor(H, W);
+            if (l.isEmpty() || key(l.get(0)).equals(last)) return 0;
+            s.shown(l.get(0)); all.add(last = key(l.get(0)));
+        }
+        return all.size();
+    }
+    static String last;
     static Calendar at(int h, int m) { Calendar c = Calendar.getInstance(); c.set(Calendar.HOUR_OF_DAY, h); c.set(Calendar.MINUTE, m); return c; }
     static byte[] utf(String s) { return s.getBytes(java.nio.charset.StandardCharsets.UTF_8); }
 
@@ -132,20 +150,74 @@ public class StoreTest {
         s.sources.clear();
         Store.Source p6 = s.add("Six", base), p2 = s.add("Two", base + "&n=2");
         check(s);
-        Set<String> round = new HashSet<>();
-        for (int i = 0; i < 5; i++) { String p = s.photosFor(W, H).get(0); round.add(p); s.shown(p); }
-        s.saveSeen(); check(s);
-        s.save(); s = open(dir); p2 = s.sources.get(1);
-        ok(round.size() == 5 && count(s) == 3 && turned(s) == 3 && s.countFor(W, H) == 8, "5 of 8 shown: the other 3 are left, also after a restart and a turn");
+        File seen = new File(dir, "seen.json");
+        String saved = Store.read(seen);
+        ok(play(s, 5) == 5 && Objects.equals(saved, Store.read(seen)), "5 of 8 shown: not written for each");
+        s = again(s); p6 = s.sources.get(0); p2 = s.sources.get(1);
+        ok(count(s) == 3 && turned(s) == 3 && s.countFor(W, H) == 8, "the other 3 are left, also after a restart and a turn");
         s.showNow = p2.id;
-        ok(count(s) == 2, "the other album has its own");
-        for (String p : s.photosFor(W, H)) s.shown(p);
+        showAll(s);
+        s.showNow = p6.id;
+        int left = count(s);
         s.showNow = null;
-        ok(count(s) == 1, "and what was shown there is not repeated in all albums");
+        ok(left > 0 && count(s) == left, "what was shown in one album is not repeated in all albums");
         p2.url = base + "&n=3"; check(s);
-        ok(count(s) == 2, "a photo that arrives meanwhile still gets its turn");
-        for (String p : s.photosFor(W, H)) s.shown(p);
+        ok(count(s) == left + 1, "a photo that arrives meanwhile still gets its turn");
+        showAll(s);
         ok(count(s) == 9, "all shown: a new round with all");
+        int rounds = 0;
+        showAll(s);
+        for (int i = 0; i < 20; i++) if (play(s, 9) == 9) rounds++;
+        ok(rounds == 20, "20 rounds: each has every photo once, none twice in a row");
+        s.showDefault = p2.id;
+        p2.url = base + "&n=2"; for (int i = 0; i < 3; i++) check(s);
+        showAll(s);
+        int same = 0;
+        for (int i = 0; i < 20; i++) {
+            String end = null;
+            for (String p : s.photosFor(W, H)) s.shown(end = p);
+            s = again(s);
+            if (key(s.photosFor(H, W).get(0)).equals(key(end))) same++;
+        }
+        ok(count(s) == 2 && same == 0, "a round does not begin with the last of the one before, also after a restart and a turn");
+        p6 = s.sources.get(0); p2 = s.sources.get(1);
+        p2.url = base + "&n=1"; for (int i = 0; i < 3; i++) check(s);
+        showAll(s);
+        ok(count(s) == 1, "a single photo comes again");
+        s.showDefault = p6.id; s.shuffle = false;
+        showAll(s);
+        List<String> order = new ArrayList<>();
+        for (int i = 0; i < 6; i++) { String p = s.photosFor(W, H).get(0); order.add(new File(p).getName()); s.shown(p); last = key(p); }
+        List<String> sorted = new ArrayList<>(order); Collections.sort(sorted);
+        ok(order.equals(sorted) && count(s) == 6, "without shuffle: in order");
+        s.shuffle = true;
+        s.saveSeen(); run(100); s.save();
+        Files.write(seen.toPath(), utf("{\"" + p6.id + "\": [\"photo-000\", \"photo-004\"], \"gone\": [\"x\"]}"));
+        s = open(dir); last = null;             /* it does not say which was the last */
+        ok(count(s) == 4 && play(s, 4) == 4 && count(s) == 6, "seen.json of an older version");
+
+        /* one album streamed ahead, with a whole one */
+        s.sources.clear();
+        s.showDefault = Store.ALL;
+        s.add("Big", base + "&n=40"); s.add("Small", base + "&n=2");
+        s.limitMB = 0.101;
+        check(s);
+        ok(s.streaming() && count(s) == 10, "8 of 40 photos and 2 of 2 are here");
+        for (int r = 1; r < 3; r++) {
+            Set<String> all = new HashSet<>();
+            for (int i = 0; i < 42; i++) {
+                String p = s.photosFor(W, H).get(0);
+                s.shown(p); all.add(key(p));
+                if (i % 2 == 1) check(s);
+                if (i == 21) s = again(s);
+            }
+            ok(all.size() == 42, "round " + r + ": all 42 once, those that made room do not come back in it");
+        }
+        set("down=1"); count(s);
+        ok(play(s, 4) == 4, "server down");
+        s = again(s);
+        ok(!check(s) && count(s) == 6 && play(s, 6) == 6 && count(s) == 10, "the 10 that are here make a round, also after a restart");
+        set("down=0");
 
         /* streaming ahead: a fake photo is 5004 bytes, so 0.101 MB holds 10 in both orientations */
         s.sources.clear();
@@ -160,12 +232,13 @@ public class StoreTest {
         ok(turned(s) == 6 && count(s) == 6 && s.countFor(W, H) == 10 && s.wantsMore(), "4 shown: the other 6 come first");
         ok(check(s) && s.countFor(W, H) == 10 && count(s) == 10 && !there(before.get(0)) && !there(before.get(3)) && there(before.get(4)) && !s.wantsMore(), "4 new ones took their place");
         Set<String> ever = new HashSet<>();
-        for (int i = 0; i < 40; i++) {
+        for (int i = 0; i < 4; i++) ever.add(new File(before.get(i)).getName());
+        for (int i = 0; i < 9; i++) {
             for (String p : s.photosFor(W, H).subList(0, 4)) { ever.add(new File(p).getName()); s.shown(p); }
             check(s);
         }
-        ok(ever.size() == 40, "all 40 come by in time");
-        for (String p : s.photosFor(W, H)) s.shown(p);
+        ok(ever.size() == 40 && !s.wantsMore(), "all 40 come by, each once");
+        showAll(s);
         set("down=1");
         ok(!check(s) && count(s) == 10 && there(s.photosFor(W, H).get(9)), "server down, all shown: they start over, none is deleted");
         s.save(); s = open(dir); big = s.sources.get(0);

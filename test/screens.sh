@@ -41,7 +41,9 @@ config() {      # config NAME-OF-DEFAULT EXTRA
 }
 start() {       # and wait until both sources were checked and their photos are here
 	local n=0
-	xcrun simctl terminate "$SIM" org.immichframe.app 2>/dev/null || true; xcrun simctl launch "$SIM" org.immichframe.app >/dev/null
+	xcrun simctl terminate "$SIM" org.immichframe.app 2>/dev/null || true
+	rm -f "$D/seen.json"        # begin with the first photo, not where it was
+	xcrun simctl launch "$SIM" org.immichframe.app >/dev/null
 	for _ in $(seq 600); do
 		sleep 1; n=$(awk '/ started$/ { n = 0 } / listed, / { n++ } END { print n + 0 }' "$D/app.log" 2>/dev/null || echo 0)
 		[ "$n" -lt 2 ] || { sleep 4; return; }
@@ -58,7 +60,9 @@ config all ''; start
 start
 shot remote remote-off
 echo '{"on": true, "token": "fake-fake-fake-fake-fake-fake-fake"}' > "$D/remote.json"
-shot screen photo; shot bar bar; shot settings settings; shot storage storage; shot mix mix; shot albums albums
+shot screen photo; shot bar bar; shot settings settings
+start; shot storage storage         # closing Settings goes on to the next photo: begin again
+start; shot mix mix; shot albums albums
 SIMCTL_CHILD_LANDSCAPE=1 start
 SIMCTL_CHILD_LANDSCAPE=1 shot screen photo-landscape; shot settings settings-landscape
 shot remote remote; shot broker broker
