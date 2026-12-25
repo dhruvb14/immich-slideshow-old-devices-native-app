@@ -1,6 +1,10 @@
 /* The app's own remote control around a made-up slideshow, for test/remote.py: it steers
    this through lines on stdin, and gets one line back for each. */
+#import "Cert.h"
 #import "Mqtt.h"
+#import <Security/Security.h>
+#include <dlfcn.h>
+#include <sys/mman.h>
 @interface Frame : NSObject <RemoteFrame>
 @end
 static Store *store;
@@ -28,7 +32,32 @@ static void say(NSString *s) { printf("%s\n", s.UTF8String); fflush(stdout); }
 - (NSString *)cannotRestart { return stuck ? @"it would not come back" : nil; }
 - (void)restart { say(@"restart"); }
 @end
+/* The system as it is, and also trusting the authority in $TRUSTED: only here, in the test. */
+OSStatus SecTrustEvaluate(SecTrustRef t, SecTrustResultType *r) {
+	NSData *d = getenv("TRUSTED") ? [NSData dataWithContentsOfFile:@(getenv("TRUSTED"))] : nil;
+	SecCertificateRef c = d ? SecCertificateCreateWithData(NULL, (__bridge CFDataRef)d) : NULL;
+	if (c) { SecTrustSetAnchorCertificates(t, (__bridge CFArrayRef)@[(__bridge id)c]); SecTrustSetAnchorCertificatesOnly(t, false); CFRelease(c); }
+	return ((OSStatus (*)(SecTrustRef, SecTrustResultType *))dlsym(RTLD_NEXT, "SecTrustEvaluate"))(t, r);
+}
+/* each with the end of its memory right behind it: reading past it ends the test */
+static NSArray *certs(NSString *file) {
+	NSMutableArray *a = [NSMutableArray new];
+	for (NSString *s in [NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:file] options:0 error:NULL]) {
+		NSData *d = [[NSData alloc] initWithBase64EncodedString:s options:0];
+		size_t page = getpagesize(), n = (d.length + page - 1) / page * page;
+		uint8_t *m = mmap(NULL, n + page, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+		mprotect(m + n, page, PROT_NONE);
+		memcpy(m + n - d.length, d.bytes, d.length);
+		NSMutableDictionary *i = [certificateInfo([NSData dataWithBytesNoCopy:m + n - d.length length:d.length freeWhenDone:NO], @"hall.example") mutableCopy];
+		i[@"flaw"] = certificateFlaw(i, 1.8e9) ?: [NSNull null];
+		[a addObject:i];
+		munmap(m, n + page);
+	}
+	return a;
+}
 static void run(NSString *l) {
+	if ([l hasPrefix:@"certs "])
+		return say([[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:certs([l substringFromIndex:6]) options:0 error:NULL] encoding:4]);
 	if ([l isEqual:@"on"]) remote.on = YES;
 	if ([l isEqual:@"off"]) remote.on = NO;
 	if ([l isEqual:@"renew"]) [remote renew];

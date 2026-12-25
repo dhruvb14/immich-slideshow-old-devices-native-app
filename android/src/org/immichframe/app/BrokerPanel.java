@@ -2,6 +2,7 @@ package org.immichframe.app;
 
 import android.text.InputType;
 import android.widget.EditText;
+import android.widget.TextView;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -13,7 +14,7 @@ final class BrokerPanel extends Panel {
     private final boolean on;           /* switch it on once there is one */
     private final EditText[] fields = new EditText[KEYS.length];
     private boolean tls;
-    private String wrong;
+    private String wrong, state;
 
     BrokerPanel(SettingsPanel s, boolean on) {
         super(s.frame, "Home Assistant", "Save");
@@ -28,19 +29,55 @@ final class BrokerPanel extends Panel {
         else settings.open(this);
     }
 
-    @Override void fill() {
+    /* the same in every picture of a test */
+    private Map<String, Object> now() {
         Map<String, Object> c = mqtt.settings();
         if (Store.fixedDates) {
             c.put("host", "192.0.2.20");
+            c.put("port", 8883);
             c.put("user", "frame");
             c.put("passwordSet", true);
+            c.put("tls", tls = true);
+            c.put("accepted", null);
+            Map<String, Object> x = new LinkedHashMap<>();
+            x.put("subject", "Mosquitto, Example");
+            x.put("issuer", "Mosquitto, Example");
+            x.put("own", true);
+            x.put("names", java.util.Arrays.asList("192.0.2.20", "broker.example"));
+            x.put("more", 0);
+            x.put("from", "2020-01-01T12:00:00Z");
+            x.put("until", "2049-12-31T12:00:00Z");
+            x.put("forHost", true);
+            x.put("fingerprint", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+            c.put("certificate", x);
         }
+        return c;
+    }
+
+    void certificate() { open(new CertPanel(frame, now())); }
+
+    /* the certificate comes while this is open */
+    @Override void refresh() {
+        super.refresh();
+        String s = Cert.state(now());
+        if (child == null && !(s == null ? state == null : s.equals(state)))
+            rebuild();
+    }
+
+    @Override void fill() {
+        Map<String, Object> c = now();
+        state = Cert.state(c);
         if (wrong != null)
             footer("That does not look right. " + wrong);
         put(c, 0, "MQTT broker", "For example 192.0.2.20", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         put(c, 1, "Port", "1883", InputType.TYPE_CLASS_NUMBER);
         toggle("Encrypted (TLS)", null, tls, v -> tls = v != 0, null);
-        footer("Without encryption, whoever can listen in your network can read the password. With it, often on port 8883, the broker needs a certificate this device trusts.");
+        if (state != null) {
+            TextView t = row("Certificate\u2026", state, null, this::certificate);
+            if (Cert.refused(c))
+                t.setTextColor(RED);
+        }
+        footer("Without encryption, whoever can listen in your network can read the password. With it, often on port 8883, this device has to trust the broker's certificate, or you accept it here once the broker has shown it.");
         put(c, 2, "User name", "None", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         put(c, 3, "Password", Boolean.TRUE.equals(c.get("passwordSet")) ? "Kept. Type to change it" : "None", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         put(c, 4, "Name of this frame", "Photo Frame", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);

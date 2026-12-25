@@ -75,7 +75,7 @@ final class SettingsPanel extends Panel {
                 new BrokerPanel(this, true).show();             /* no broker yet */
             refresh();
         }, null);
-        row("Broker and name\u2026", host.isEmpty() ? null : host, null, () -> new BrokerPanel(this, false).show());
+        row("Broker and name\u2026", host.isEmpty() ? null : Cert.refused(m.settings()) ? host + " \u00b7 look at its certificate" : host, null, () -> new BrokerPanel(this, false).show());
         footer("Shows this frame in Home Assistant through an MQTT broker, with the albums to pick from and buttons to page, pause and check for new photos.");
     }
 

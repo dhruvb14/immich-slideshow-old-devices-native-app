@@ -1,4 +1,5 @@
 #import "Mqtt.h"
+#import "Cert.h"
 #import "Tls.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -39,6 +40,7 @@ static NSData *utf8(NSString *s) { return [s dataUsingEncoding:NSUTF8StringEncod
 	NSData *news, *state;           /* for Home Assistant: what there is, and how it is */
 	void (^say)(NSString *why);     /* nil: connected */
 	void (^command)(NSString *what, NSString *payload);
+	void (^shown)(NSDictionary *certificate, BOOL trusted);
 }
 @end
 @implementation Session {
@@ -214,18 +216,54 @@ static OSStatus writeRaw(SSLConnectionRef ref, const void *b, size_t *len)
 	freeaddrinfo(all);
 	if (_fd < 0)
 		return @"No broker answers at that address";
-	if (![c[@"tls"] boolValue])
-		return nil;
-	/* the system checks the certificate, and that it is for this address; there is no way around */
+	return [c[@"tls"] boolValue] ? [self encrypt:host] : nil;
+}
+
+/* The system checks the certificate, and that it is for this address.  What it refuses is
+   good only when it is the very one that the user accepted.  nil, or why not: then the
+   handshake is not finished, and nothing was sent. */
+- (NSString *)judge:(NSString *)host
+{
+	NSString *why = @"The broker's certificate cannot be read";
+	SecTrustRef trust = NULL;
+	SecPolicyRef policy = SecPolicyCreateSSL(true, (__bridge CFStringRef)host);
+	SecTrustResultType result = kSecTrustResultInvalid;
+	if (!SSLCopyPeerTrust(_tls, &trust) && trust && policy && !SecTrustSetPolicies(trust, policy)) {
+		OSStatus e = SecTrustEvaluate(trust, &result);
+		BOOL good = !e && (result == kSecTrustResultProceed || result == kSecTrustResultUnspecified);
+		SecCertificateRef leaf = SecTrustGetCertificateCount(trust) > 0 ? SecTrustGetCertificateAtIndex(trust, 0) : NULL;
+		NSData *der = leaf ? CFBridgingRelease(SecCertificateCopyData(leaf)) : nil;
+		if (der.length) {
+			NSDictionary *info = certificateInfo(der, host);
+			NSString *accepted = c[@"accepted"];
+			shown(info, good);
+			why = good || [accepted isEqual:info[@"fingerprint"]] ? nil
+				: accepted.length ? @"The broker's certificate has changed, and the new one is not trusted by this device"
+				: @"The broker's certificate is not trusted by this device";
+		}
+	}
+	if (trust) CFRelease(trust);
+	if (policy) CFRelease(policy);
+	return why;
+}
+
+- (NSString *)encrypt:(NSString *)host
+{
 	_tls = SSLCreateContext(NULL, kSSLClientSide, kSSLStreamType);
 	_waits = YES;
 	_failed = NO;
 	_until = uptime() + ANSWER * second;
 	NSData *name = utf8(host);
 	OSStatus e = !_tls ? errSecAllocate : SSLSetIOFuncs(_tls, readRaw, writeRaw) ?: SSLSetConnection(_tls, (__bridge SSLConnectionRef)self)
-		?: SSLSetPeerDomainName(_tls, name.bytes, name.length) ?: SSLSetProtocolVersionMin(_tls, kTLSProtocol12) ?: SSLHandshake(_tls);
+		?: SSLSetPeerDomainName(_tls, name.bytes, name.length) ?: SSLSetProtocolVersionMin(_tls, kTLSProtocol12)
+		?: SSLSetSessionOption(_tls, kSSLSessionOptionBreakOnServerAuth, true) ?: SSLHandshake(_tls);
+	NSString *why = @"The broker does not answer with TLS 1.2 or newer";
+	if (e == errSSLServerAuthCompleted && !(why = [self judge:host])) {     /* it always stops there, to ask */
+		_until = uptime() + ANSWER * second;
+		why = SSLHandshake(_tls) ? @"Encryption with the broker failed" : nil;
+	}
 	_waits = NO;
-	return !e ? nil : _failed ? @"The broker does not answer with encryption" : @"The broker's certificate is not trusted by this device, or is for another address";
+	return why;
 }
 
 #pragma mark packets
@@ -462,6 +500,8 @@ static NSData *packet(int first, NSArray<NSData *> *parts)
 	Session *_session;              /* nil: not now */
 	NSMutableDictionary *_c;        /* as in the file */
 	NSString *_status;
+	NSDictionary *_shown;           /* the broker's certificate */
+	BOOL _known;                    /* the system trusts it */
 	double _told;
 	BOOL _soon;
 	int _pending;                   /* commands on their way to the main thread; guarded by _lock */
@@ -477,7 +517,7 @@ static NSData *packet(int first, NSArray<NSData *> *parts)
 	_second = second;
 	_lock = [NSObject new];
 	_queue = dispatch_queue_create("mqtt", DISPATCH_QUEUE_SERIAL);
-	_c = [@{@"on": @NO, @"host": @"", @"port": @1883, @"user": @"", @"password": @"", @"tls": @NO, @"prefix": @"homeassistant", @"name": @"Photo Frame"} mutableCopy];
+	_c = [@{@"on": @NO, @"host": @"", @"port": @1883, @"user": @"", @"password": @"", @"tls": @NO, @"prefix": @"homeassistant", @"name": @"Photo Frame", @"accepted": @""} mutableCopy];
 	NSData *d = [NSData dataWithContentsOfFile:self.file];
 	NSDictionary *saved = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:NULL] : nil;
 	if ([saved isKindOfClass:[NSDictionary class]]) {
@@ -502,6 +542,12 @@ static NSData *packet(int first, NSArray<NSData *> *parts)
 	d[@"passwordSet"] = [_c[@"password"] length] ? @YES : @NO;
 	d[@"id"] = _c[@"id"] ?: [NSNull null];
 	d[@"status"] = self.status ?: [NSNull null];
+	NSString *accepted = d[@"accepted"];
+	if (!accepted.length)
+		d[@"accepted"] = [NSNull null];
+	NSMutableDictionary *shown = [_shown mutableCopy];
+	shown[@"trusted"] = _known ? @"system" : [accepted isEqual:shown[@"fingerprint"]] ? @"accepted" : [NSNull null];
+	d[@"certificate"] = shown ?: [NSNull null];
 	return d;
 }
 
@@ -512,9 +558,10 @@ static NSData *packet(int first, NSArray<NSData *> *parts)
 		@"host": @"has to be a name or an address, such as 192.0.2.20, without mqtt:// or a port",
 		@"user": @"has to be a text of at most 200 characters", @"password": @"has to be a text of at most 200 characters",
 		@"prefix": @"has to be 1 to 100 letters, digits, - and _",
-		@"name": @"has to be a text of 1 to 100 characters"};
+		@"name": @"has to be a text of 1 to 100 characters",
+		@"accepted": @"has to be the SHA-256 fingerprint of the broker's certificate, 64 digits and letters a to f, or null"};
 	NSDictionary *good = @{@"host": @"^([A-Za-z0-9._:-]{1,253})?$", @"user": @"^[^\\x00-\\x1f\\x7f]{0,200}$", @"password": @"^[^\\x00-\\x1f\\x7f]{0,200}$",
-			       @"prefix": @"^[A-Za-z0-9_-]{1,100}$", @"name": @"^(?=.*\\S)[^\\x00-\\x1f\\x7f]{1,100}$"};
+			       @"prefix": @"^[A-Za-z0-9_-]{1,100}$", @"name": @"^(?=.*\\S)[^\\x00-\\x1f\\x7f]{1,100}$", @"accepted": @"^([0-9a-f]{64})?$"};
 	for (NSString *k in [some.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
 		id v = some[k];
 		if ([k isEqual:@"on"] || [k isEqual:@"tls"]) {
@@ -536,6 +583,13 @@ static NSData *packet(int first, NSArray<NSData *> *parts)
 
 - (NSString *)change:(NSDictionary *)some byNetwork:(BOOL)net
 {
+	id accepted = some[@"accepted"];
+	if (accepted) {                 /* also as openssl prints it */
+		NSMutableDictionary *s = [some mutableCopy];
+		s[@"accepted"] = accepted == [NSNull null] ? @"" : ![accepted isKindOfClass:[NSString class]] || ![accepted length] ? @"?"
+			: [[accepted stringByReplacingOccurrencesOfString:@":" withString:@""] lowercaseString];
+		some = s;
+	}
 	NSString *wrong = [self wrong:some];
 	if (wrong)
 		return wrong;
@@ -544,7 +598,10 @@ static NSData *packet(int first, NSArray<NSData *> *parts)
 	if ([c[@"on"] boolValue] && ![c[@"host"] length])
 		return @"host: is needed to switch it on";
 	BOOL moved = ![c[@"host"] isEqual:_c[@"host"]] || ![c[@"port"] isEqual:_c[@"port"]];
-	if (net && !some[@"password"] && (moved || (![c[@"tls"] boolValue] && [_c[@"tls"] boolValue])))
+	if (moved && !accepted)
+		c[@"accepted"] = @"";
+	BOOL other = [c[@"accepted"] length] && ![c[@"accepted"] isEqual:_c[@"accepted"]];
+	if (net && !some[@"password"] && (moved || other || (![c[@"tls"] boolValue] && [_c[@"tls"] boolValue])))
 		c[@"password"] = @"";
 	if (![c[@"user"] length])
 		c[@"password"] = @"";           /* MQTT has none without the other */
@@ -557,6 +614,12 @@ static NSData *packet(int first, NSArray<NSData *> *parts)
 		return nil;
 	/* out of where Home Assistant would keep it for ever */
 	[self end:![c[@"on"] boolValue] || moved || ![c[@"prefix"] isEqual:_c[@"prefix"]] ? REMOVE : BYE];
+	if (other || ([_c[@"accepted"] length] && ![c[@"accepted"] length]))
+		[_store log:other ? @"mqtt: a certificate was accepted" : @"mqtt: the accepted certificate is forgotten"];
+	if (moved || ![c[@"tls"] boolValue]) {
+		_shown = nil;
+		_known = NO;
+	}
 	_c = c;
 	if (!savePrivately([NSJSONSerialization dataWithJSONObject:_c options:0 error:NULL], self.file))
 		[_store log:@"mqtt: the setting could not be saved"];
@@ -591,6 +654,9 @@ static NSData *packet(int first, NSArray<NSData *> *parts)
 	s->say = ^(NSString *why) {
 		dispatch_async(dispatch_get_main_queue(), ^{ [me heard:why from:its]; });
 	};
+	s->shown = ^(NSDictionary *certificate, BOOL trusted) {
+		dispatch_async(dispatch_get_main_queue(), ^{ [me look:certificate trusted:trusted from:its]; });
+	};
 	s->command = ^(NSString *what, NSString *payload) { [me take:what payload:payload from:its]; };
 	_session = s;
 	_status = nil;
@@ -599,6 +665,15 @@ static NSData *packet(int first, NSArray<NSData *> *parts)
 }
 
 - (void)stop { [self end:BYE]; }
+
+- (void)look:(NSDictionary *)certificate trusted:(BOOL)trusted from:(Session *)s
+{
+	if (!s || s != _session || (trusted == _known && [certificate isEqual:_shown]))
+		return;
+	_shown = certificate;
+	_known = trusted;
+	[[NSNotificationCenter defaultCenter] postNotificationName:StoreChanged object:_store];
+}
 
 - (void)heard:(NSString *)why from:(Session *)s
 {

@@ -180,15 +180,34 @@ changed over the network.
 
 `/api/mqtt` has them apart, as `{"on": true, "host": "192.0.2.20", "port": 1883, "user": "frame",
 "passwordSet": true, "tls": false, "prefix": "homeassistant", "name": "Hall", "id": "0123456789abcdef",
-"status": "Connected"}`. Send those to change, and `"password"`:
+"status": "Connected", "accepted": null, "certificate": null}`. Send those to change, and `"password"`:
 
 ```bash
 frame -X POST $FRAME/api/mqtt -d '{"on": true, "host": "192.0.2.20", "user": "frame", "password": "..."}'
 ```
 
 The password is never given out. When you give another `host` or `port`, or switch `tls` off, send it
-along again: the frame forgets it rather than show it to another broker. `id` and `status` cannot be
-changed.
+along again: the frame forgets it rather than show it to another broker. `id`, `status` and `certificate`
+cannot be changed.
+
+`certificate` is the one the broker showed last, once `tls` is on:
+
+```json
+{"fingerprint": "0123456789abcdef...", "subject": "Mosquitto, Example", "issuer": "Mosquitto, Example",
+ "own": true, "names": ["192.0.2.20"], "more": 0, "from": "2020-01-01T12:00:00Z",
+ "until": "2049-12-31T12:00:00Z", "forHost": true, "trusted": null}
+```
+
+`own`: nobody else vouches for it. `more`: how many names are left out after 20. `forHost`: it is for the
+address you entered. What the frame cannot read is `null`. `trusted` is `"system"`, `"accepted"`, or `null`:
+then the frame does not connect. To accept it, send its fingerprint, the SHA-256 of the whole
+certificate, with or without colons, and the password; `null` forgets it:
+
+```bash
+frame -X POST $FRAME/api/mqtt -d '{"accepted": "01:23:45:...", "password": "..."}'
+```
+
+Without the password the frame forgets the old one, as with a new `host`.
 
 ### How it is protected
 
@@ -238,9 +257,22 @@ it there.
 > a password that is used for nothing else.
 
 With it, usually on port 8883, the frame wants TLS 1.2 or newer and a certificate that the device
-trusts, for exactly the address you entered. There is no way to accept any other. For a
-certificate you made yourself, install its authority on the device first. An iPad needs the
-certificates from [the README](../README.md#part-1-jailbreak-the-ipad) for most of today's public ones.
+trusts, for exactly the address you entered. An iPad needs the certificates from
+[the README](../README.md#part-1-jailbreak-the-ipad) for most of today's public ones.
+
+**A certificate you made yourself**, or one that has expired or is for another address, is refused at first,
+before the user name or password is sent. Then
+
+1. open **Settings > Home Assistant > Broker and name... > Certificate...** It says who the certificate is for,
+   who made it, until when it is valid, and its fingerprint.
+2. Compare the fingerprint with the broker's own. On the broker:
+   `openssl x509 -in server.crt -noout -fingerprint -sha256`
+3. Tap **Trust this certificate**, or go back without.
+
+Only exactly that certificate is trusted then. When the broker shows another one, such as after you renew it,
+the frame refuses it, says that it *has changed*, and waits for you to look at the new one. Another address
+or port forgets it, and so does **Stop trusting it** in the same place. There is no switch to accept
+all certificates: then anybody in your network could pretend to be the broker and get the password.
 
 ### A separate network for the frames
 

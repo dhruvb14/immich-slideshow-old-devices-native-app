@@ -647,9 +647,9 @@ static UIImage *trimmed(UIImage *raw)
 	BOOL albums = [what hasPrefix:@"albums"], mix = [what hasPrefix:@"mix"], storage = [what hasPrefix:@"storage"], sheet = albums || mix || storage || [what hasPrefix:@"settings"];
 	SEL section = storage ? @selector(showStorage) : NULL;
 #ifdef SCREENS                  /* only there: it has the token on it */
-	if ([what hasPrefix:@"remote"] || [what hasPrefix:@"broker"]) {
+	if ([what hasPrefix:@"remote"] || [what hasPrefix:@"broker"] || [what hasPrefix:@"certificate"]) {
 		sheet = YES;
-		section = [what hasPrefix:@"broker"] ? @selector(editBroker) : @selector(showRemote);
+		section = [what hasPrefix:@"broker"] ? @selector(editBroker) : [what hasPrefix:@"certificate"] ? @selector(showCertificate) : @selector(showRemote);
 	}
 #endif
 	if (sheet && !self.presentedViewController) {

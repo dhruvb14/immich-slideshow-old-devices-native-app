@@ -1,6 +1,8 @@
 """Both apps' MQTT client against a small broker; as test/frame.py says"""
 from frame import *
 from broker import Broker
+import random
+from certs import *
 SECOND = 0.1                    # how long one lasts for the app here
 photos_url = "http://127.0.0.1:%s/frame/?album_id=a1" % photos
 
@@ -27,7 +29,7 @@ class Frame(App):
 # off, and its settings
 a = Frame(folder + "/a")
 d = a.get()
-ok(d == {"on": False, "host": "", "port": 1883, "user": "", "passwordSet": False, "tls": False, "prefix": "homeassistant", "name": "Photo Frame", "id": None, "status": None} and not a.file("mqtt.json"), "off at first, and no broker")
+ok(d == {"on": False, "host": "", "port": 1883, "user": "", "passwordSet": False, "tls": False, "prefix": "homeassistant", "name": "Photo Frame", "accepted": None, "certificate": None, "id": None, "status": None} and not a.file("mqtt.json"), "off at first, and no broker")
 b = Broker()
 ok(a.mqtt(on=True) == "host: is needed to switch it on", "not without a broker")
 for some, why in (({"host": "mqtt://192.0.2.20"}, "host: has to be a name or an address, such as 192.0.2.20, without mqtt:// or a port"), ({"host": "a b"}, "host: has to be a name or an address, such as 192.0.2.20, without mqtt:// or a port"),
@@ -35,7 +37,8 @@ for some, why in (({"host": "mqtt://192.0.2.20"}, "host: has to be a name or an 
     ({"port": "1883"}, "port: has to be a whole number from 1 to 65535"), ({"port": True}, "port: has to be a whole number from 1 to 65535"), ({"port": 1.5}, "port: has to be a whole number from 1 to 65535"),
     ({"tls": 1}, "tls: has to be true or false"), ({"on": "yes"}, "on: has to be true or false"), ({"prefix": "a/#"}, "prefix: has to be 1 to 100 letters, digits, - and _"), ({"prefix": ""}, "prefix: has to be 1 to 100 letters, digits, - and _"),
     ({"name": " "}, "name: has to be a text of 1 to 100 characters"), ({"name": "a\nb"}, "name: has to be a text of 1 to 100 characters"), ({"password": "x" * 201}, "password: has to be a text of at most 200 characters"),
-    ({"user": None}, "user: has to be a text of at most 200 characters"), ({"id": "0" * 16}, "there is no setting id"), ({"status": "x"}, "there is no setting status"), ({"port": 1, "x\ny": 1}, "there is no setting with that name")):
+    ({"user": None}, "user: has to be a text of at most 200 characters"), ({"id": "0" * 16}, "there is no setting id"), ({"certificate": None}, "there is no setting certificate"),
+    ({"accepted": True}, "accepted: has to be the SHA-256 fingerprint of the broker's certificate, 64 digits and letters a to f, or null"), ({"accepted": ""}, "accepted: has to be the SHA-256 fingerprint of the broker's certificate, 64 digits and letters a to f, or null"), ({"accepted": "a" * 63}, "accepted: has to be the SHA-256 fingerprint of the broker's certificate, 64 digits and letters a to f, or null"), ({"accepted": "all"}, "accepted: has to be the SHA-256 fingerprint of the broker's certificate, 64 digits and letters a to f, or null"), ({"status": "x"}, "there is no setting status"), ({"port": 1, "x\ny": 1}, "there is no setting with that name")):
     r = a.mqtt(**some)
     if r != why: ok(False, "%s: %s" % (some, r))
 ok(a.get() == d and not b.connects, "wrong ones are refused, and nothing changed")
@@ -147,20 +150,109 @@ a.mqtt(on=False); s.close(); b.mode = None; b.user = b.password = None
 t = time.time(); a.mqtt(on=True, port=b.port); ok(a.status("Connected") and time.time() - t < 6, "then a good one again")
 seen += b.seen
 
+# what a certificate says
+rsa, ec = Key(folder, "rsa"), Key(folder, "ec", "ec")
+hall = [("CN", "Hall"), ("O", "Example")]
+def told(*all):
+    with open(folder + "/certs.json", "w") as f: json.dump([base64.b64encode(c).decode() for c in all], f)
+    return json.loads(a.do("certs " + folder + "/certs.json"))
+def info(c, **more): return dict(dict(fingerprint=print_of(c), subject="Hall, Example", issuer="Hall, Example", own=True, names=["hall.example"], more=0, forHost=True,
+    **{"from": "2020-01-01T12:00:00Z"}, until="2049-12-31T12:00:00Z", flaw="It vouches for itself."), **more)
+c1 = make(rsa, hall, ["hall.example"]); c2 = make(ec, [("CN", "Hall")], ["a.example", "*.example.org", (0x87, bytes([192, 0, 2, 20])), (0x87, bytes.fromhex("20010db8" + "0" * 22 + "01")), (0x81, b"mail@example.org"), (0x87, b"abc")], by=(rsa, hall))
+c3 = make(ec, hall, ["*.example"], "19700101000000Z", "20270115080000Z"); c4 = make(ec, [("C", "XX"), ("L", "Nowhere")], (), "20270115080001Z", "99991231235959Z")
+r = told(c1, c2, c3, c4)
+ok(r[0] == info(c1), "a certificate: who, for what, until when, and its fingerprint")
+ok(r[1] == info(c2, subject="Hall", own=False, forHost=False, names=["a.example", "*.example.org", "192.0.2.20", "2001:db8:0:0:0:0:0:1"], flaw="It is for another address."), "one that somebody else made, for addresses")
+ok(r[2] == info(c3, forHost=False, names=["*.example"], **{"from": "1970-01-01T00:00:00Z"}, until="2027-01-15T08:00:00Z", flaw="It is for another address. It vouches for itself."), "one that ends this second; a star for all of .example is for nobody")
+ok(r[3] == info(c4, subject="XX, Nowhere", issuer="XX, Nowhere", names=[], forHost=False, **{"from": "2027-01-15T08:00:01Z"}, until="9999-12-31T23:59:59Z", flaw="It is not valid yet. It is for another address. It vouches for itself."), "one that begins the next, for no name")
+ok(told(make(ec, hall, ["hall.example"], end="20270115075959Z"))[0]["flaw"] == "It has expired. It vouches for itself.", "one that ended")
+nasty = "a\u202eb\u0000c\nd\u200be\u2066f\u00adg\ufeffh\U000e0041i\u061cj"
+r = told(make(ec, [("CN", nasty), ("O", "x" * 5000), ("OU", b"\xff\xe4", 12), ("OU", b"\x04\x1f\xd8\x00\x20\x2e", 30), ("CN", "\U0001f431")], [nasty, "y" * 3000]), make(ec, [("CN", "n%d" % n) for n in range(300)], ["h%d.example" % n for n in range(999)] + ["hall.example"]))
+clean = "a\ufffdb\ufffdc\ufffdd\ufffde\ufffdf\ufffdg\ufffdh\ufffdi\ufffdj"
+ok(r[0]["subject"] == ", ".join([clean, "x" * 100 + "\u2026", "\xff\xe4", "\u041f\ufffd\ufffd", "\U0001f431"]), "nothing that turns or hides the text, and no endless one")
+ok(r[0]["names"] in ([clean, "y" * 100 + "\u2026"], [clean.encode().decode("latin-1")]), "in its names neither")
+ok(r[1]["subject"] == ", ".join("n%d" % n for n in range(8)) and len(r[1]["names"]) == 20 and r[1]["more"] == 980 and r[1]["forHost"], "a thousand names: 20 of them, and how many more")
+random.seed(5); broken = [c2[:n] for n in range(len(c2))]
+for _ in range(4000):
+    m = bytearray(random.choice((c1, c2, c4)))
+    for _ in range(random.choice((1, 1, 2, 8))): m[random.randrange(len(m) if random.random() < 0.3 else 300)] = random.choice((0, 1, 0x7f, 0x80, 0x82, 0x83, 0x84, 0xff, random.randrange(256)))
+    broken.append(bytes(m))
+r, t = timed(told, *broken, b"\x30\x80" * 500, b"\x30\x84\xff\xff\xff\xff", b"\x30\x83\xff\xff\xff", b"\x30" * 5000)
+def harmless(x): return x is None or not x["subject"] and x["names"] is None and x["flaw"] == "This device cannot read what it says." or len(x["subject"]) <= 8 * 104 and len(x["names"]) <= 20 and not re.search("[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]", x["subject"] + x["issuer"] + "".join(x["names"]))
+ok(len(r) == len(broken) + 4 and all(map(harmless, r)) and not any(x and x["subject"] for x in r[:len(c2) - 300]) and t < 10, "4000 broken ones: read or not, never more than is there (%d still readable, %.1f s)" % (sum(1 for x in r if x and x["subject"]), t))
+
 # encryption
-subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost", "-keyout", folder + "/key.pem", "-out", folder + "/cert.pem"], capture_output=True, check=True)
-t = Broker(cert=(folder + "/cert.pem", folder + "/key.pem"))
+no, changed, only = "The broker's certificate is not trusted by this device", "The broker's certificate has changed, and the new one is not trusted by this device", "The broker does not answer with TLS 1.2 or newer"
+def broker(c, key=rsa, user="frame", password=secret, **k): return Broker(cert=(save(folder, "x%d" % random.randrange(10 ** 9), c), key.file), user=user, password=password, **k)
+def shown(f, c, trusted): x = f.get()["certificate"]; return x and (x["fingerprint"], x["trusted"]) == (print_of(c), trusted)
+home = make(rsa, hall, ["localhost"])
+t = broker(home)
 a.mqtt(host="localhost", port=t.port, tls=True, user="frame", password=secret)
-ok(a.status("The broker's certificate is not trusted by this device, or is for another address") and not t.connects, "a certificate that nobody vouches for: refused, and nothing was sent")
-a.mqtt(port=b.port); ok(a.status("The broker does not answer with encryption") or a.status("The broker's certificate is not trusted by this device, or is for another address"), "one without encryption: refused")
-if command[0].endswith("java"):         # where the test can say what is trusted
-    store = folder + "/trust"
-    subprocess.run(["keytool", "-importcert", "-noprompt", "-alias", "x", "-file", folder + "/cert.pem", "-keystore", store, "-storepass", "changeit"], capture_output=True, check=True)
-    command[1:1] = ["-Djavax.net.ssl.trustStore=" + store, "-Djavax.net.ssl.trustStorePassword=changeit"]
-    e = Frame(folder + "/e"); e.mqtt(on=True, host="localhost", port=t.port, tls=True); ok(e.status("Connected") and t.connects, "a certificate that is trusted: connects")
-    n = len(t.connects); e.mqtt(host="127.0.0.1"); ok(e.status("The broker's certificate is not trusted by this device, or is for another address") and len(t.connects) == n, "but not when it is for another address")
-    e.end()
-a.mqtt(on=False); t.end()
+ok(a.status(no) and not t.connects and not t.seen, "a certificate that nobody vouches for: refused, and nothing was sent")
+d = a.get(); del d["certificate"]["trusted"]; ok(d["certificate"] == {k: v for k, v in info(home, names=["localhost"]).items() if k != "flaw"} and d["accepted"] is None, "and what it says can be read")
+ok(a.mqtt(accepted=print_of(c1)) == "ok" and a.status(changed) and shown(a, home, None) and not t.connects, "another one accepted: still refused")
+colons = ":".join(re.findall("..", print_of(home))).upper()
+ok(a.mqtt(accepted=colons) == "ok" and a.status("Connected") and t.connects[0]["password"] == secret and shown(a, home, "accepted") and a.get()["accepted"] == print_of(home), "accepted by its fingerprint: connects")
+a.end(); ok(json.loads(a.file("mqtt.json"))["accepted"] == print_of(home), "kept"); n = len(t.connects)
+a = Frame(folder + "/a", a.port); ok(a.status("Connected") and len(t.connects) == n + 1 and shown(a, home, "accepted"), "after a restart: still connects"); a.ready()
+port = t.port; t.end(); twin = make(rsa, hall, ["localhost"], serial=2); evil = broker(twin, port=port)
+ok(until(lambda: a.get()["status"] == changed, 20) and shown(a, twin, None) and not evil.connects and not evil.seen and a.get()["accepted"] == print_of(home), "another one with the same names and key: refused as changed, and shown")
+time.sleep(2); ok(not evil.connects and a.get()["status"] == changed, "and not accepted by itself")
+ok(a.mqtt(accepted=print_of(home)) == "ok" and a.get()["accepted"] == print_of(home) and not evil.connects, "accepting the one that was on the screen does not accept the new one")
+a.mqtt(accepted=print_of(twin)); ok(a.status("Connected") and shown(a, twin, "accepted"), "the new one accepted")
+a.mqtt(accepted=None); n = len(evil.connects); ok(a.status(no) and shown(a, twin, None) and a.get()["accepted"] is None and len(evil.connects) == n, "forgotten: refused again")
+
+# over the network
+code, d = ask(a, "POST", "/api/mqtt", {"accepted": print_of(twin)}); n = len(evil.connects)
+ok(code == 200 and d["accepted"] == print_of(twin) and d["passwordSet"] is False and until(lambda: len(evil.connects) > n - 1 and evil.connects[-1]["password"] is None), "accepted there without the password: it is forgotten")
+code, d = ask(a, "POST", "/api/mqtt", {"accepted": None}); ok(code == 200 and d["accepted"] is None and a.status(no), "forgotten there")
+code, d = ask(a, "POST", "/api/mqtt", {"accepted": print_of(twin), "password": secret}); ok(d["passwordSet"] and until(lambda: evil.connects[-1]["password"] == secret), "with the password: connects with it")
+code, d = ask(a, "POST", "/api/mqtt", {"accepted": print_of(twin), "name": "Hall"}); ok(d["passwordSet"], "the same one again: nothing is forgotten")
+ok(ask(a, "POST", "/api/mqtt", {"accepted": "all"})[0] == 400 and ask(a, "GET", "/api/mqtt")[1]["certificate"]["trusted"] == "accepted", "one at a time, by its fingerprint only")
+code, d = ask(a, "POST", "/api/mqtt", {"accepted": None}); ok(d["passwordSet"], "to forget one needs no password")
+a.mqtt(accepted=print_of(twin)); a.status("Connected")
+t = broker(home); a.mqtt(port=t.port); d = a.get(); ok(d["accepted"] is None and d["passwordSet"] and a.status(no) and not t.connects, "another port: nothing is accepted there")
+a.mqtt(accepted=print_of(home)); a.status("Connected"); a.mqtt(host="127.0.0.1"); ok(a.get()["accepted"] is None and a.status(no), "another host: neither")
+ok(a.get()["certificate"]["forHost"] is False, "and this one is for another address")
+a.mqtt(accepted=print_of(home)); ok(a.status("Connected"), "accepted: also for another address")
+a.mqtt(tls=False); ok(a.get()["certificate"] is None, "without encryption there is none to show"); a.mqtt(tls=True, accepted=None); t.end(); seen += evil.seen; evil.end()
+for what, c, key in (("expired", make(rsa, hall, ["localhost"], end="20210101000000Z"), rsa), ("not valid yet", make(ec, hall, ["localhost"], "20480101000000Z"), ec), ("with an elliptic key, by somebody unknown", make(ec, hall, ["localhost"], by=(rsa, [("CN", "Nobody")])), ec)):
+    t = broker(c, key); a.mqtt(host="localhost", port=t.port); first = a.status(no) and not t.connects
+    a.mqtt(accepted=print_of(c)); ok(first and a.status("Connected"), "one that is %s: refused, then accepted" % what); t.end()
+
+# who has the certificate, but not its key
+class Thief(Broker):
+    honest = False
+    def talk(self, c):
+        try:
+            hello = c.recv(5000); mine = os.urandom(32); share = b"\3\0\x17\x41" + ec.public[-65:]
+            signed = rsa.sign(hello[11:43] + mine + share) if self.honest else os.urandom(256)
+            def record(kind, b): return b"\x16\x03\x03" + (len(b) + 4).to_bytes(2, "big") + bytes([kind]) + len(b).to_bytes(3, "big") + b
+            chain = len(home).to_bytes(3, "big") + home
+            c.sendall(record(2, b"\x03\x03" + mine + b"\0\xc0\x2f\0") + record(11, len(chain).to_bytes(3, "big") + chain) + record(12, share + b"\4\1\1\0" + signed) + record(14, b""))
+            while True:
+                b = c.recv(5000)
+                if not b: return
+                self.seen += b
+        except OSError: pass
+t = Thief(); a.mqtt(port=t.port, accepted=print_of(home)); ok(until(lambda: a.get()["status"] in ("Encryption with the broker failed", only)) and secret.encode() not in t.seen and b"MQTT" not in t.seen, "the accepted certificate without its key: refused"); t.end()
+Thief.honest = True; t = Thief(); a.mqtt(port=t.port, accepted=print_of(home)); ok(until(lambda: b"\x16\x03\x03\0\x46\x10" in t.seen), "with it the frame goes on"); t.end()
+a.mqtt(port=b.port); ok(a.status(only), "a broker without encryption: refused")
+x = Broker(cert=(save(folder, "old", home), rsa.file), mode="tls1.1"); a.mqtt(port=x.port, accepted=print_of(home)); ok(a.status(only) and not x.connects, "one with TLS 1.1 only: refused, also with an accepted certificate"); x.end()
+
+# what the system trusts
+ca = [("CN", "Test Authority")]; root = make(rsa, ca, authority=True); save(folder, "root", root); now = time.time(); os.environ["TRUSTED"] = folder + "/root.der"
+if command[0].endswith("java"):
+    subprocess.run(["keytool", "-importcert", "-noprompt", "-alias", "x", "-file", folder + "/root.pem", "-keystore", folder + "/trust", "-storepass", "changeit"], capture_output=True, check=True)
+    command[1:1] = ["-Djavax.net.ssl.trustStore=" + folder + "/trust", "-Djavax.net.ssl.trustStorePassword=changeit"]
+good = make(ec, [("CN", "Broker")], ["localhost"], now - 86400, now + 86400 * 90, by=(rsa, ca)); old = make(ec, [("CN", "Broker")], ["localhost"], now - 86400 * 9, now - 86400, by=(rsa, ca))
+t = broker(good, ec, None, None); e = Frame(folder + "/e"); e.mqtt(on=True, host="localhost", port=t.port, tls=True)
+ok(e.status("Connected") and shown(e, good, "system") and e.get()["accepted"] is None, "a certificate that the system trusts: connects, with nothing to accept")
+e.mqtt(accepted=print_of(home)); ok(e.status("Connected"), "also when another was accepted")
+n = len(t.connects); e.mqtt(host="127.0.0.1"); ok(e.status(no) and len(t.connects) == n and shown(e, good, None), "but not when it is for another address"); t.end()
+t = broker(old, ec, None, None); e.mqtt(host="localhost", port=t.port); ok(e.status(no) and not t.connects, "nor when it has expired")
+e.mqtt(accepted=print_of(old)); ok(e.status("Connected") and shown(e, old, "accepted"), "unless it is accepted"); e.end(); t.end()
+del os.environ["TRUSTED"]; a.mqtt(on=False)
 
 # restarts, another frame
 a.mqtt(on=True, host="127.0.0.1", port=b.port, tls=False, user="", name="Hall"); a.status("Connected"); id = a.id
@@ -176,6 +268,6 @@ keys = json.loads(a.file("remote.json"))
 ok(len(seen) > 20000 and not any(x in text for x in ("127.0.0.1", "http", "album_id", "localhost", a.file("remote.json")[:0] or keys["token"], keys["key"])), "no address of a source, no token in all that was sent (%d KB)" % (len(seen) // 1024))
 ok(not Broker.odd, "only packets as they should be")
 log = a.file("app.log")
-ok("mqtt: Connected" in log and not any(x in log for x in (secret, "frame\"", "localhost", "wrong")), "neither password nor broker in the log")
+ok("mqtt: Connected" in log and not any(x in log for x in (secret, "frame\"", "localhost", "wrong", print_of(home), "Hall")), "neither password nor broker in the log")
 a.end()
 done()

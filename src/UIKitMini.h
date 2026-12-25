@@ -62,6 +62,7 @@ void UIGraphicsEndImageContext(void);
 
 @interface UIView : UIResponder
 - (void)layoutIfNeeded;
+- (CGSize)sizeThatFits:(CGSize)s;
 - (instancetype)initWithFrame:(CGRect)f;
 @property CGRect frame; @property CGRect bounds; @property CGPoint center;
 @property CGFloat alpha; @property(getter=isHidden) BOOL hidden; @property BOOL clipsToBounds;

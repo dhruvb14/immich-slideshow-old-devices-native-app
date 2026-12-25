@@ -65,7 +65,7 @@ start; shot storage storage         # closing Settings goes on to the next photo
 start; shot mix mix; shot albums albums
 SIMCTL_CHILD_LANDSCAPE=1 start
 SIMCTL_CHILD_LANDSCAPE=1 shot screen photo-landscape; shot settings settings-landscape
-shot remote remote; shot broker broker
+shot remote remote; shot broker broker; shot certificate certificate
 state() { local m=$1 p=$2; shift 2; curl -sk -m 10 -X "$m" -H "Authorization: Bearer fake-fake-fake-fake-fake-fake-fake" "https://127.0.0.1:$SIMCTL_CHILD_REMOTE_PORT/api/$p" "$@"; }
 photo() { state GET state | tr -d '\n' | sed -n 's/.*"photo" *: *{\([^}]*\)}.*/\1/p'; }
 for _ in $(seq 20); do was=$(photo || true); [ -n "$was" ] && break; sleep 0.5; done      # none while the first one loads
@@ -84,6 +84,12 @@ heard() { local i; for i in $(seq 40); do grep -E "$1" "$M" >/dev/null 2>&1 && r
 broker "$M"; state POST mqtt -d "{\"on\": true, \"host\": \"127.0.0.1\", \"port\": $(cat "$M.port")}" >/dev/null
 heard '^homeassistant/device/photoframe_.*Everyone' && heard '/status online' && echo "set/album Everyone" > "$M.do" && heard '/state .*"album" *: *"Everyone"' \
 	&& state POST mqtt -d '{"on": false}' >/dev/null && heard '^homeassistant/device/photoframe_[0-9a-f]*/config $' || { echo "Home Assistant is not told, or not heard" >&2; cat "$D/app.log"; exit 1; }
+T=$M; M=$T.tls; openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=127.0.0.1 -keyout "$T.key" -out "$T.crt" 2>/dev/null
+broker "$M" "$T.crt" "$T.key"; state POST mqtt -d "{\"on\": true, \"port\": $(cat "$M.port"), \"tls\": true}" >/dev/null; sleep 5
+P1=$(openssl x509 -in "$T.crt" -noout -fingerprint -sha256 | sed 's/.*=//')
+state GET mqtt | grep 'not trusted by this device' >/dev/null && [ ! -s "$M" ] && state GET mqtt | grep -i "\"fingerprint\" *: *\"$(echo "$P1" | tr -d :)\"" >/dev/null \
+	&& state POST mqtt -d "{\"accepted\": \"$P1\"}" >/dev/null && heard '/status online' && state GET mqtt | grep '"trusted" *: *"accepted"' >/dev/null \
+	&& state POST mqtt -d '{"on": false}' >/dev/null || { echo "a broker with a certificate of its own: not refused, or not accepted" >&2; state GET mqtt; exit 1; }
 curl -sf "http://127.0.0.1:$P/set?down=1" >/dev/null
 config A ', "offlineMinutes": 0'; start
 shot screen offline

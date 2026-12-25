@@ -19,11 +19,14 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.security.GeneralSecurityException;
+import java.security.cert.CertificateException;
+import java.security.cert.X509Certificate;
+import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLException;
-import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
-import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.X509TrustManager;
 
 /** Home Assistant, over MQTT 3.1.1: one connection out to a broker, off until switched on
     (docs/remote-control.md).  A port of src/Mqtt.m, which has to say the same.  Nothing of
@@ -42,6 +45,8 @@ final class Mqtt {
     private static final Charset UTF8 = Charset.forName("UTF-8");
     private static final byte[] NONE = {};
 
+    static X509TrustManager trust;      /* null: the system's */
+    static HostnameVerifier names = HttpsURLConnection.getDefaultHostnameVerifier();
     private final Store store;
     private final Executor main;
     private final Remote.Frame frame;
@@ -51,6 +56,8 @@ final class Mqtt {
     private Session session;            /* null: not now */
     private Thread before;              /* one session after the other */
     private String status;
+    private Map<String, Object> shown;  /* the broker's certificate */
+    private boolean known;              /* the system trusts it */
     private double told;
     private boolean soon;
     private ScheduledThreadPoolExecutor timer;
@@ -71,6 +78,7 @@ final class Mqtt {
         c.put("tls", false);
         c.put("prefix", "homeassistant");
         c.put("name", "Photo Frame");
+        c.put("accepted", "");
         Object o = Json.parse(Store.read(file));
         if (o instanceof Map) {
             Map<String, Object> s = new LinkedHashMap<>();
@@ -91,13 +99,19 @@ final class Mqtt {
     /** what the connection is doing; null when off */
     String status() { return !on() ? null : status == null ? "Connecting\u2026" : status; }
 
-    /** all but the password */
+    /** all but the password; certificate: the one last shown, and who trusts it */
     Map<String, Object> settings() {
         Map<String, Object> d = new LinkedHashMap<>(c);
         d.remove("password");
         d.put("passwordSet", !text(c, "password").isEmpty());
         d.put("id", c.get("id"));
         d.put("status", status());
+        String accepted = text(c, "accepted");
+        d.put("accepted", accepted.isEmpty() ? null : accepted);
+        Map<String, Object> s = shown == null ? null : new LinkedHashMap<>(shown);
+        if (s != null)
+            s.put("trusted", known ? "system" : accepted.equals(s.get("fingerprint")) ? "accepted" : null);
+        d.put("certificate", s);
         return d;
     }
 
@@ -124,6 +138,7 @@ final class Mqtt {
             case "user": case "password": good = line + "{0,200}"; say = "has to be a text of at most 200 characters"; break;
             case "prefix": good = "[A-Za-z0-9_-]{1,100}"; say = "has to be 1 to 100 letters, digits, - and _"; break;
             case "name": good = "(?=.*\\S)" + line + "{1,100}"; say = "has to be a text of 1 to 100 characters"; break;
+            case "accepted": good = "([0-9a-f]{64})?"; say = "has to be the SHA-256 fingerprint of the broker's certificate, 64 digits and letters a to f, or null"; break;
             default: return k.matches("[A-Za-z0-9]{1,30}") ? "there is no setting " + k : "there is no setting with that name";
             }
             if (!(v instanceof String) || !((String) v).matches(good))
@@ -133,8 +148,15 @@ final class Mqtt {
     }
 
     /** Some of them, and password; null, or what is wrong, and then nothing was changed.
-        byNetwork: a new address does not get the password that was meant for the old one. */
+        accepted: the fingerprint of the one certificate to trust although the system does not, or null.
+        byNetwork: a new address or certificate does not get the password that was meant for the old one. */
     String change(Map<String, Object> some, boolean byNetwork) {
+        boolean says = some.containsKey("accepted");
+        if (says) {                             /* also as openssl prints it */
+            Object a = some.get("accepted");
+            some = new LinkedHashMap<>(some);
+            some.put("accepted", a == null ? "" : !(a instanceof String) || a.equals("") ? "?" : ((String) a).replace(":", "").toLowerCase(Locale.US));
+        }
         String wrong = wrong(some);
         if (wrong != null)
             return wrong;
@@ -145,7 +167,11 @@ final class Mqtt {
         if (on && text(n, "host").isEmpty())
             return "host: is needed to switch it on";
         boolean moved = !n.get("host").equals(c.get("host")) || !n.get("port").equals(c.get("port"));
-        if (byNetwork && !some.containsKey("password") && (moved || !(Boolean) n.get("tls") && (Boolean) c.get("tls")))
+        if (moved && !says)
+            n.put("accepted", "");
+        String was = text(c, "accepted"), is = text(n, "accepted");
+        boolean other = !is.isEmpty() && !is.equals(was);
+        if (byNetwork && !some.containsKey("password") && (moved || other || !(Boolean) n.get("tls") && (Boolean) c.get("tls")))
             n.put("password", "");
         if (text(n, "user").isEmpty())
             n.put("password", "");              /* MQTT has none without the other */
@@ -161,6 +187,12 @@ final class Mqtt {
             return null;
         /* out of where Home Assistant would keep it for ever */
         end(!on || moved || !n.get("prefix").equals(c.get("prefix")) ? REMOVE : BYE);
+        if (other || is.isEmpty() && !was.isEmpty())
+            store.log(other ? "mqtt: a certificate was accepted" : "mqtt: the accepted certificate is forgotten");
+        if (moved || !(Boolean) n.get("tls")) {
+            shown = null;
+            known = false;
+        }
         c = n;
         if (!Store.write(file, Json.write(c).getBytes(UTF8)))
             store.log("mqtt: the setting could not be saved");
@@ -205,6 +237,14 @@ final class Mqtt {
 
     /** Until start; says that the frame is away. */
     void stop() { end(BYE); }
+
+    private void look(Map<String, Object> certificate, boolean trusted, Session s) {
+        if (s != session || trusted == known && certificate.equals(shown))
+            return;
+        shown = certificate;
+        known = trusted;
+        store.tell();
+    }
 
     private void heard(String why, Session s) {
         String now = why == null ? "Connected" : why;
@@ -449,7 +489,7 @@ final class Mqtt {
                 raw.connect(new InetSocketAddress(Mqtt.text(c, "host"), port(c)), ms(ANSWER));
                 raw.setSoTimeout(ms(ANSWER));
                 raw.setTcpNoDelay(true);
-                doing = "The broker does not answer with encryption";
+                doing = NO_TLS;
                 if ((Boolean) c.get("tls"))
                     s = encrypt(raw);
                 doing = "The broker hung up";
@@ -479,9 +519,6 @@ final class Mqtt {
                 return "There is no such address";
             } catch (Lost e) {
                 return e.getMessage();
-            } catch (SSLException e) {
-                return accepted ? doing : e instanceof javax.net.ssl.SSLHandshakeException || e instanceof javax.net.ssl.SSLPeerUnverifiedException
-                        ? "The broker's certificate is not trusted by this device, or is for another address" : "The broker does not answer with encryption";
             } catch (SocketTimeoutException e) {
                 return doing.startsWith("The broker hung") ? "The broker does not answer" : doing;
             } catch (IOException | RuntimeException e) {
@@ -493,22 +530,49 @@ final class Mqtt {
             }
         }
 
-        /* The system checks the certificate; that it is for this address, too, but not on every
-           version for a bare socket, so there it is asked again.  There is no way around. */
+        /* The system checks the certificate, and that it is for this address.  What it refuses is
+           good only when it is the very one that the user accepted.  Else nothing is sent. */
         private Socket encrypt(Socket raw) throws IOException {
-            String host = Mqtt.text(c, "host");
-            SSLSocketFactory f = Store.ssl != null ? Store.ssl : (SSLSocketFactory) SSLSocketFactory.getDefault();
-            SSLSocket t = (SSLSocket) f.createSocket(raw, host, port(c), true);
-            t.setEnabledProtocols(Identity.only(t.getSupportedProtocols(), "TLSv1\\.[23]"));
-            boolean checks = true;
+            final String host = Mqtt.text(c, "host"), accepted = Mqtt.text(c, "accepted");
+            final X509Certificate[] leaf = {null};
+            final boolean[] good = {false};
+            boolean done = false;
+            SSLSocket t;
             try {
-                SSLParameters p = t.getSSLParameters();
-                p.setEndpointIdentificationAlgorithm("HTTPS");
-                t.setSSLParameters(p);
-            } catch (NoSuchMethodError e) { checks = false; }   /* Android before 7 */
-            t.startHandshake();
-            if ((!checks || System.getProperty("java.vendor", "").contains("Android")) && !HttpsURLConnection.getDefaultHostnameVerifier().verify(host, t.getSession()))
-                throw new javax.net.ssl.SSLPeerUnverifiedException(host);
+                final X509TrustManager system = trust != null ? trust : Identity.trust(null);
+                t = (SSLSocket) Identity.asking(new X509TrustManager() {
+                    @Override public void checkClientTrusted(X509Certificate[] chain, String type) throws CertificateException { throw new CertificateException(); }
+                    @Override public void checkServerTrusted(X509Certificate[] chain, String type) throws CertificateException {
+                        leaf[0] = chain[0];
+                        try {
+                            system.checkServerTrusted(chain, type);
+                            good[0] = true;
+                        } catch (CertificateException | RuntimeException e) {
+                            if (!Cert.hash(Cert.der(chain[0])).equals(accepted))
+                                throw new CertificateException("not trusted");
+                        }
+                    }
+                    @Override public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
+                }).createSocket(raw, host, port(c), true);
+            } catch (GeneralSecurityException e) {
+                throw new Lost("This device cannot encrypt");
+            }
+            t.setEnabledProtocols(Identity.only(t.getSupportedProtocols(), "TLSv1\\.[23]"));
+            try {
+                t.startHandshake();
+                done = true;
+            } catch (SSLException e) {
+                if (leaf[0] == null)
+                    throw new Lost(NO_TLS);
+            }
+            final Map<String, Object> info = Cert.info(leaf[0], host);
+            final boolean mine = accepted.equals(info.get("fingerprint")), known = done && good[0] && names.verify(host, t.getSession());
+            main.execute(() -> look(info, known, this));
+            if (!done && (good[0] || mine))
+                throw new Lost("Encryption with the broker failed");
+            if (!known && !mine)
+                throw new Lost(accepted.isEmpty() ? "The broker's certificate is not trusted by this device"
+                        : "The broker's certificate has changed, and the new one is not trusted by this device");
             return t;
         }
 
@@ -574,7 +638,7 @@ final class Mqtt {
 
         /* ---- packets ---- */
 
-        private static final String NO_BROKER = "What answers there is no MQTT broker", TOO_MUCH = "The broker sends too much";
+        private static final String NO_BROKER = "What answers there is no MQTT broker", NO_TLS = "The broker does not answer with TLS 1.2 or newer", TOO_MUCH = "The broker sends too much";
 
         private byte[] text(String s) {
             byte[] b = s.getBytes(UTF8);

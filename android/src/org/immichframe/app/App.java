@@ -21,7 +21,10 @@ public class App extends Application implements Remote.Frame {
         super.onCreate();
         Handler main = new Handler(Looper.getMainLooper());
         if (Build.VERSION.SDK_INT < 24)
-            Store.ssl = Certs.withLetsEncrypt(this);
+            try {
+                Mqtt.trust = Certs.withLetsEncrypt(this);
+                Store.ssl = Mqtt.trust == null ? null : Identity.asking(Mqtt.trust);
+            } catch (java.security.GeneralSecurityException e) { /* the system's then */ }
         store = new Store(getFilesDir(), main::post);
         store.log("started");
         Keeper.watch(this);

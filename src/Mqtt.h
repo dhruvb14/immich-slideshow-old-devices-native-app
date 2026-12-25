@@ -8,9 +8,10 @@
 /* all on the main thread */
 @property(readonly) BOOL on;
 @property(readonly) NSString *status;           /* what the connection is doing; nil when off */
-@property(readonly) NSDictionary *settings;     /* all but the password */
+@property(readonly) NSDictionary *settings;     /* all but the password; certificate: the one last shown, and who trusts it */
 /* Some of them, and password; nil, or what is wrong, and then nothing was changed.
-   byNetwork: a new address does not get the password that was meant for the old one. */
+   accepted: the fingerprint of the one certificate to trust although the system does not, or null.
+   byNetwork: a new address or certificate does not get the password that was meant for the old one. */
 - (NSString *)change:(NSDictionary *)some byNetwork:(BOOL)net;
 - (void)start;                                  /* connects, when it is on and does not yet */
 - (void)stop;                                   /* until start; says that the frame is away */

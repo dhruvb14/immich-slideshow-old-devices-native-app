@@ -8,6 +8,7 @@ import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.KeyStore;
 import java.security.MessageDigest;
 import java.security.Principal;
 import java.security.PrivateKey;
@@ -24,7 +25,11 @@ import javax.net.ssl.KeyManager;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLEngine;
 import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509ExtendedKeyManager;
+import javax.net.ssl.X509TrustManager;
 
 /** This device's own key and self-signed certificate, and TLS under a connection.  As
     src/Tls.m does for iOS.  Nothing of Android in here. */
@@ -134,6 +139,23 @@ final class Identity {
         for (int i = 0; i < b.length; i++)
             b[i] = (byte) Integer.parseInt(hex.substring(2 * i, 2 * i + 2), 16);
         return b;
+    }
+
+    /** Who is trusted: these, or null for those of the system. */
+    static X509TrustManager trust(KeyStore k) throws GeneralSecurityException {
+        TrustManagerFactory f = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        f.init(k);
+        for (TrustManager m : f.getTrustManagers())
+            if (m instanceof X509TrustManager)
+                return (X509TrustManager) m;
+        throw new GeneralSecurityException();
+    }
+
+    /** It remembers no connection, so that a certificate is judged each time. */
+    static SSLSocketFactory asking(X509TrustManager m) throws GeneralSecurityException {
+        SSLContext s = SSLContext.getInstance("TLS");
+        s.init(null, new TrustManager[] {m}, null);
+        return s.getSocketFactory();
     }
 
     static String base64(byte[] b) {

@@ -132,15 +132,15 @@ server down=0; config 0.4 3600 ''; panel settings streaming; calm
 # the remote control: nothing listens until its switch is tapped
 F=$(a forward tcp:0 tcp:8181); api() { local m=$1 p=$2; shift 2; curl -sk -m 15 -X "$m" -H "Authorization: Bearer $T" "https://127.0.0.1:$F/api/$p" "$@"; }
 photo() { api GET state | tr -d '\n' | sed -n 's/.*"photo" *: *{\([^}]*\)}.*/\1/p'; }
-tap() {         # tap NAME, of a switch
+tap() {         # tap NAME, of a switch, or the text of a row
 	sh_ uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1
-	local xy; xy=$(sh_ cat /data/local/tmp/ui.xml | tr '>' '\n' | grep -F "content-desc=\"$1\"" | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' | awk 'NR == 1 {print int(($1 + $3) / 2), int(($2 + $4) / 2)}')
+	local xy; xy=$(sh_ cat /data/local/tmp/ui.xml | tr '>' '\n' | grep -F "${2:-content-desc}=\"$1\"" | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' | awk 'NR == 1 {print int(($1 + $3) / 2), int(($2 + $4) / 2)}')
 	[ -n "$xy" ] || { echo "no \"$1\" on the screen"; return; }
 	sh_ input tap $xy
 }
 config 1000 3600 ''; T=none
 ok "remote control: off at first" "! api GET state >/dev/null && ! sh_ ls /data/data/$PKG/files | grep remote.json >/dev/null"
-open --es panel remote; sleep 3; tap "Control over the network"; sleep 4; open --es panel none; panel remote remote; panel broker broker
+open --es panel remote; sleep 3; tap "Control over the network"; sleep 4; open --es panel none; panel remote remote; panel broker broker; panel certificate certificate
 T=$(sh_ cat /data/data/$PKG/files/remote.json | sed -n 's/.*"token": *"\([^"]*\)".*/\1/p')
 for _ in $(seq 20); do was=$(photo || true); [ -n "$was" ] && break; sleep 0.5; done     # none while the first one loads
 ok "switched on: tells what is showing" '[ -n "$was" ]'
@@ -168,6 +168,14 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=127.0.0.1 -keyout "
 broker "$OUT/mqtts" "$OUT/mqtt.crt" "$OUT/mqtt.key"; connect "$OUT/mqtts" true; sleep 5
 ok "removed from the first broker" "heard '^homeassistant/device/photoframe_[0-9a-f]*/config $'"
 ok "one with a certificate of its own is refused" "api GET mqtt | grep 'not trusted by this device' >/dev/null && [ ! -s '$OUT/mqtts' ]"
+P1=$(openssl x509 -in "$OUT/mqtt.crt" -noout -fingerprint -sha256 | sed 's/.*=//')
+ok "and shown, to compare" 'api GET mqtt | grep -i "\"fingerprint\": *\"$(echo "$P1" | tr -d :)\"" >/dev/null'
+open --es panel certificate; sleep 3; tap "Trust this certificate" text; sleep 5; open --es panel none     # it shows an invented one
+ok "accepts the one on the screen, not the one the broker shows" "api GET mqtt | grep '\"accepted\": *\"0123456789abcdef' >/dev/null && api GET mqtt | grep 'has changed' >/dev/null && [ ! -s '$OUT/mqtts' ]"
+api POST mqtt -d "{\"accepted\": \"$P1\"}" >/dev/null; M=$OUT/mqtts
+ok "accepted: connects" "heard '/status online' && api GET mqtt | grep '\"trusted\": *\"accepted\"' >/dev/null"
+api POST mqtt -d '{"accepted": null}' >/dev/null; sleep 5
+ok "forgotten: refused again" "api GET mqtt | grep 'not trusted by this device' >/dev/null"
 api POST mqtt -d '{"on": false}' >/dev/null; rm -f "$OUT"/mqtt*
 open --es panel remote; sleep 3; tap "Control over the network"; sleep 2; open --es panel none
 ok "switched off: nothing listens" "! api GET state >/dev/null"

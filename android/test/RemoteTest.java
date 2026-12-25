@@ -39,6 +39,29 @@ public class RemoteTest {
         public void restart() { say("restart"); }
     };
 
+    /* what Java itself does not take for one is null */
+    static List<Object> certs(String file) {
+        List<Object> a = new ArrayList<>();
+        for (Object s : (List<?>) Json.parse(Store.read(new File(file)))) {
+            Map<String, Object> d = null;
+            try {
+                java.security.cert.X509Certificate c = (java.security.cert.X509Certificate) java.security.cert.CertificateFactory.getInstance("X.509")
+                        .generateCertificate(new ByteArrayInputStream(Base64.getDecoder().decode((String) s)));
+                d = Cert.info(c, "hall.example");
+                d.put("flaw", Cert.flaw(d, 1800000000000L));
+            } catch (java.security.cert.CertificateException e) { }
+            a.add(d);
+        }
+        return a;
+    }
+
+    /* Java's own verifier says no to everything; on Android it is the real one */
+    static boolean isFor(String host, javax.net.ssl.SSLSession s) {
+        try {
+            return Boolean.TRUE.equals(Cert.info((java.security.cert.X509Certificate) s.getPeerCertificates()[0], host).get("forHost"));
+        } catch (javax.net.ssl.SSLPeerUnverifiedException e) { return false; }
+    }
+
     static void run(String l) {
         switch (l) {
         case "on": remote.set(true); break;
@@ -52,6 +75,10 @@ public class RemoteTest {
         case "token": say(remote.token() == null ? "none" : remote.token()); return;
         case "pin": say(remote.pin() == null ? "none" : remote.pin()); return;
         }
+        if (l.startsWith("certs ")) {
+            say(Json.write(certs(l.substring(6))).replace("\n", " "));
+            return;
+        }
         if (l.startsWith("mqtt ")) {
             @SuppressWarnings("unchecked") Map<String, Object> some = (Map<String, Object>) Json.parse(l.substring(5));
             String wrong = mqtt.change(some, false);
@@ -64,6 +91,7 @@ public class RemoteTest {
     }
 
     public static void main(String[] v) throws Exception {
+        Mqtt.names = RemoteTest::isFor;
         store = new Store(new File(v[1]), main::add);
         remote = new Remote(store, main::add, frame, Integer.parseInt(v[0]));
         remote.mqtt = mqtt = new Mqtt(store, main::add, frame, v.length > 2 ? Double.parseDouble(v[2]) : 1);

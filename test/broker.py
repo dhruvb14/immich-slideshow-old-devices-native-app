@@ -35,7 +35,9 @@ class Broker:
         self.socks.append(c)
         try:
             if self.cert:
-                x = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); x.load_cert_chain(*self.cert); c = x.wrap_socket(c, server_side=True); self.socks.append(c)
+                x = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); x.load_cert_chain(*self.cert)
+                if self.mode == "tls1.1": x.set_ciphers("ALL:@SECLEVEL=0"); x.minimum_version = x.maximum_version = ssl.TLSVersion.TLSv1_1
+                c = x.wrap_socket(c, server_side=True); self.socks.append(c)
             first, b = self.packet(c)
             def text(at): n = b[at] << 8 | b[at + 1]; return b[at + 2:at + 2 + n].decode(), at + 2 + n
             if first != 0x10: return         # encryption, for one

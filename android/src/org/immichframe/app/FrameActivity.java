@@ -186,12 +186,16 @@ public class FrameActivity extends Activity {
         closePanel();
         if (open.equals("bar")) { hideBar(); tapped(); }
         else if (open.equals("albums")) pickAlbum();
-        else if (open.matches("settings|mix|source|storage|remote|broker")) {
+        else if (open.matches("settings|mix|source|storage|remote|broker|certificate")) {
             openSettings();
             if (open.equals("mix")) new MixPanel((SettingsPanel) panel, null).show();
             if (open.equals("source")) new SourcePanel((SettingsPanel) panel, null).show();
             if (open.equals("storage")) ((SettingsPanel) panel).scrollTo(true);
-            if (open.equals("broker")) new BrokerPanel((SettingsPanel) panel, false).show();
+            if (open.matches("broker|certificate")) {
+                BrokerPanel b = new BrokerPanel((SettingsPanel) panel, false);
+                b.show();
+                if (open.equals("certificate")) b.certificate();
+            }
             if (open.equals("remote")) ((SettingsPanel) panel).scrollTo(false);
         }
     }
