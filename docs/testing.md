@@ -1,6 +1,6 @@
 # Testing
 
-**Before every push: `test/all.sh`**, on a Mac. It runs everything below but the real
+**Every test: `test/all.sh`**, on a Mac. It runs everything below but the real
 device, in parallel, and ends with "all passed" or what failed. `test/all.sh 21 34`
 limits it to those Android versions.
 

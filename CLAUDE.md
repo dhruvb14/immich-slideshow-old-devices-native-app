@@ -3,17 +3,19 @@
 Two native apps, `src/` for the iPad (iOS 9) and `android/`, that should keep the
 same features. See README.md, docs/features.md and docs/testing.md.
 
-## Before every push
+## Working on a feature
 
-**Run `test/all.sh` and push only when it ends with "all passed".** GitHub's Mac and
-Android machines are slow, so they confirm what already passed here; they are not the
-place to find out. This includes the screenshot tests.
+GitHub runs every test on each push to a pull request. Use that from the start; do not
+wait until everything has passed here.
 
-- Everything passed and you changed something small after it? Run only the parts it can
-  affect, such as `test/all.sh 36` for a fix on one Android version. App code changed:
-  everything again. Only text in `*.md` files changed: nothing.
-- While working, run just the part you need: `test/run.sh`, `test/screens.sh`,
-  `android/test/run.sh`, or `test/all.sh 21` for one Android version.
+1. Open the pull request right after starting the branch, as a draft until it is ready.
+2. Run `test/all.sh` once, to see what fails.
+3. Fix only what failed, one device at a time until it is solid, then the next. Run just
+   that part: `test/run.sh`, `test/screens.sh`, `android/test/run.sh`, or
+   `test/all.sh 21` for one Android version. Do not repeat what passed.
+4. Push after every fix. GitHub runs everything again meanwhile.
+5. It is ready when all of GitHub's checks have passed on the last commit.
+
 - Something fails: find out why. Do not skip it, raise a limit, or accept new
   pictures (`update`) without having looked at them.
 - A missing Android image: `sdkmanager "system-images;android-API;default;arm64-v8a"`
