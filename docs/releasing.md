@@ -17,7 +17,9 @@ later. The *Release* run under **Actions** shows how far it is. It adds nothing 
 tag and `VERSION` differ, or an APK signed with another key.
 
 Only one file there? GitHub had no Mac free, or that build failed: open the run and
-press **Re-run failed jobs**.
+press **Re-run failed jobs**. Or build the iPad package on your own Mac with
+`./package.sh`, from the commit of the tag, and add `build/PhotoFrame-1.2.3-ios9.deb`
+to the release with **Edit**. It has no signing key, so it is just as good.
 
 ## The Android signing key
 

@@ -14,7 +14,7 @@ jobs:
   # One job: GitHub has few Macs, and gives up on a job that waits 15 minutes for one.
   # Each part runs even if the one before failed.
   ipad:
-    runs-on: macos-15
+    runs-on: macos-15-intel     # the ARM ones (macos-15) are often all taken
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
