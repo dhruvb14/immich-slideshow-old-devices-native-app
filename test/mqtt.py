@@ -99,7 +99,7 @@ n = len(b.connects); b.drop()
 ok(until(lambda: b.ends[-1:] == ["lost"] and len(b.connects) > n) and a.status("Connected") and b.kept[a.base + "/status"] == b"online", "the connection breaks: it comes back")
 time.sleep(0.5); ok(state()["playing"] == "ON", "a command that the broker kept is not repeated")
 del b.kept[a.base + "/set/playing"]
-port = b.port; b.end(); ok(a.status("No broker answers at that address") or True, "a broker that is away")
+port = b.port; b.end(); ok(a.status("No broker answers at that address"), "a broker that is away")
 time.sleep(3); b2 = Broker(port); seen = b.seen; b = b2
 ok(until(lambda: b.connects, 12) and a.status("Connected") and until(lambda: a.config in b.kept), "is back, empty: told everything again")
 a.do("away"); ok(until(lambda: b.kept.get(a.base + "/status") == b"offline" and b.ends == ["clean"]) and a.config in b.kept, "the app goes to the background: offline, still in Home Assistant")

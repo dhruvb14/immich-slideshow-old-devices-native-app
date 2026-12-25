@@ -142,7 +142,7 @@ config 1000 3600 ''; T=none
 ok "remote control: off at first" "! api GET state >/dev/null && ! sh_ ls /data/data/$PKG/files | grep remote.json >/dev/null"
 open --es panel remote; sleep 3; tap "Control over the network"; sleep 4; open --es panel none; panel remote remote; panel broker broker
 T=$(sh_ cat /data/data/$PKG/files/remote.json | sed -n 's/.*"token": *"\([^"]*\)".*/\1/p')
-was=$(photo || true)
+for _ in $(seq 20); do was=$(photo || true); [ -n "$was" ] && break; sleep 0.5; done     # none while the first one loads
 ok "switched on: tells what is showing" '[ -n "$was" ]'
 ok "next" "api POST next | grep ok >/dev/null"; sleep 1
 ok "shows another photo" '[ -n "$(photo)" ] && [ "$(photo)" != "$was" ]'

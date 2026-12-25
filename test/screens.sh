@@ -64,7 +64,7 @@ SIMCTL_CHILD_LANDSCAPE=1 shot screen photo-landscape; shot settings settings-lan
 shot remote remote; shot broker broker
 state() { local m=$1 p=$2; shift 2; curl -sk -m 10 -X "$m" -H "Authorization: Bearer fake-fake-fake-fake-fake-fake-fake" "https://127.0.0.1:$SIMCTL_CHILD_REMOTE_PORT/api/$p" "$@"; }
 photo() { state GET state | tr -d '\n' | sed -n 's/.*"photo" *: *{\([^}]*\)}.*/\1/p'; }
-was=$(photo || true)
+for _ in $(seq 20); do was=$(photo || true); [ -n "$was" ] && break; sleep 0.5; done      # none while the first one loads
 [ -n "$was" ] && state POST next | grep '"ok"' >/dev/null && sleep 1 && [ "$(photo)" != "$was" ] || { echo "the remote control does not answer: $(state GET state)" >&2; exit 1; }
 state POST settings -d '{"fade": 2}' >/dev/null; sleep 6; first=$(photo)
 for _ in 1 2 3; do state POST next >/dev/null; sleep 4; done; last=$(photo)

@@ -92,7 +92,10 @@ class Broker:
             try: c.shutdown(socket.SHUT_RDWR)
             except OSError: pass
         self.socks = []
-    def end(self): self.s.close(); self.drop()
+    def end(self):
+        try: self.s.shutdown(socket.SHUT_RDWR)      # or Linux lets one more in, as accept() still waits
+        except OSError: pass
+        self.s.close(); self.drop()
 
 if __name__ == "__main__":
     file, b = sys.argv[1], Broker(int(os.environ.get("PORT", 0)), os.environ.get("HOST", "127.0.0.1"), os.environ.get("MQTT_USER"), os.environ.get("MQTT_PASSWORD"), cert=sys.argv[2:4] or None)

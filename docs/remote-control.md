@@ -99,6 +99,7 @@ background job, or when it was told to stay away for 30 minutes.
 
 #### Several presses
 
+`photo` is `null` until the first one is on screen, also for a moment after a change of album.
 `next` and `previous` answer at once; the photo in `state` changes when the new one is ready,
 on an old device up to a second later. A press while another photo is still coming in waits
 until its crossfade is over. Presses add up: `next`, `next` and `previous` end one photo
