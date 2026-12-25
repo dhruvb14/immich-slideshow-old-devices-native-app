@@ -1,0 +1,112 @@
+#!/bin/bash
+# Tries the app in a running Android emulator, against the fake server.
+#   android/test/device.sh            pictures of every screen, compared with
+#                                     test/screenshots/android-VERSION, and touch
+#   android/test/device.sh update     the same, and accept the new pictures
+#   android/test/device.sh staying    crash, hang, kill, home screen, reboot
+# It erases the app's settings there, so it refuses anything but an emulator.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+. android/env.sh
+SERIAL=${SERIAL:-$(adb devices | awk '/^emulator-.*device$/ {print $1; exit}')}
+[ "${SERIAL#emulator-}" != "$SERIAL" ] || { echo "start an emulator first" >&2; exit 2; }
+a() { adb -s "$SERIAL" "$@" < /dev/null; }
+sh_() { a shell "$@" | tr -d '\r'; }
+PKG=org.immichframe.app
+API=$(sh_ getprop ro.build.version.sdk)
+OUT=build/android/screens-$API WANT=test/screenshots/android-$API
+bad=0
+ok() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; bad=1; fi; }
+
+mkdir -p "$OUT"; PF=$(mktemp)
+[ "${1:-}" = staying ] || rm -f "$OUT"/*.png
+python3 test/server.py 1800 > "$PF" 2>/dev/null & SRV=$!
+trap 'kill $SRV 2>/dev/null' EXIT
+for _ in $(seq 50); do [ -s "$PF" ] && break; sleep 0.1; done
+P=$(cat "$PF"); rm "${PF:?}"
+server() { curl -sf "http://127.0.0.1:$P/set?$1" >/dev/null; }
+server pictures=1
+a root >/dev/null 2>&1 || true; sleep 2; a wait-for-device
+a reverse "tcp:$P" "tcp:$P" >/dev/null
+sh_ "wm size 800x1280; wm density 160; settings put system accelerometer_rotation 0; settings put system user_rotation 0
+settings put secure immersive_mode_confirmations confirmed; settings put system screen_off_timeout 1800000" >/dev/null
+a install -r build/android/PhotoFrame.apk 2>&1 | grep -q Success || { echo "install failed" >&2; exit 2; }
+
+open() { sh_ am start -n $PKG/.FrameActivity "$@" >/dev/null; }
+config() {      # config LIMIT-MB SECONDS EXTRA: from nothing, and wait for the photos
+	sh_ pm clear $PKG >/dev/null
+	local u="http://127.0.0.1:$P/frame/?album_id=a1" j
+	j='{"sources":[{"name":"Dogs","url":"'$u'&n=6"},{"name":"Humans","url":"'$u'&n=4"}],"mixes":[{"name":"Everyone","sources":["Dogs","Humans"]}],"shuffle":0,"seconds":'$2',"fade":0,"limitMB":'$1$3'}'
+	open --ez fixedDates true --es config "$(printf %s "$j" | base64 | tr -d '\n')"
+	for _ in $(seq 60); do [ "$(sh_ "grep -c listed /data/data/$PKG/files/app.log 2>/dev/null")" = 2 ] && break; sleep 1; done
+	sleep 1
+}
+shot() { sleep "${2:-2}"; a exec-out screencap -p > "$OUT/$1.png"; }
+panel() { open --es panel "$1"; shot "$2" 3; open --es panel none; }
+same() { java android/test/ShotDiff.java "$OUT/$1.png" "$OUT/$2.png" "$OUT/x.png" >/dev/null; }
+pid() { sh_ ps -A 2>/dev/null | grep -q $PKG && sh_ ps -A | awk "/$PKG/ {print \$2; exit}" || sh_ ps | awk "/$PKG/ {print \$2; exit}"; }
+front() { sh_ dumpsys activity activities | grep -E "mFocusedActivity|mResumedActivity|topResumedActivity|ResumedActivity:" | grep -q $PKG; }
+within() { local i; for i in $(seq "$1"); do if front && [ "$(pid)" != "${2:-}" ]; then echo "     ($i s)"; return 0; fi; sleep 1; done; return 1; }
+
+boot() { sh_ cat /proc/sys/kernel/random/boot_id 2>/dev/null || true; }
+reboot_() {     # and wait until it is another boot, and done
+	local was now; was=$(boot); a reboot
+	for _ in $(seq 120); do
+		sleep 2; now=$(boot)
+		if [ -n "$now" ] && [ "$now" != "$was" ] && [ "$(sh_ getprop sys.boot_completed 2>/dev/null || true)" = 1 ]; then return; fi
+	done
+	echo "it did not start again" >&2; exit 2
+}
+
+if [ "${1:-}" = staying ]; then
+	config 5000 3600 ''
+	ok "opens" front
+	old=$(pid); open --es panel crash
+	if [ "$API" -lt 29 ]; then ok "a crash: opens again" "within 20 $old"; fi
+	ok "and the reason is in the log" "sh_ cat /data/data/$PKG/files/app.log | grep -q 'crashed: java.lang.IllegalStateException: on purpose'"
+	if [ "$API" -lt 29 ]; then
+		sleep 3; old=$(pid); open --es panel hang
+		ok "a hang: opens again after a minute" "within 100 $old"
+		sleep 3; old=$(pid); sh_ kill -9 "$old"
+		ok "killed without a word: opens again" "within 120 $old"
+		reboot_
+		ok "a restart: opens" "within 90"
+	fi
+	if [ "$API" -ge 24 ]; then
+		sh_ pm enable $PKG/$PKG.Home >/dev/null; sleep 2; sh_ cmd package set-home-activity $PKG/$PKG.Home >/dev/null
+		sh_ am start -a android.settings.SETTINGS >/dev/null; sleep 3; ok "another app in front" "! front"
+		sh_ input keyevent 3; ok "home screen: the Home button brings it back" "within 10"
+		sh_ input keyevent 4; sleep 2; ok "the Back button does not leave it" front
+		old=$(pid); open --es panel crash; ok "a crash: opens again" "within 30 $old"
+		sleep 3; old=$(pid); open --es panel hang; ok "a hang: opens again after a minute" "within 100 $old"
+		sleep 3; old=$(pid); sh_ kill -9 "$old"; ok "killed without a word: opens again" "within 30 $old"
+		reboot_
+		ok "a restart: opens" "within 120"
+	fi
+	exit $bad
+fi
+
+sh_ pm disable $PKG/$PKG.Home >/dev/null       # pm clear leaves it on
+config 1000 3600 ',"offlineMinutes":0'         # a limit well below any emulator's free space
+shot photo
+sh_ input tap 400 600; shot bar 1
+sh_ input tap 400 600; shot x 1; ok "a second tap hides the bar" "same photo x"
+sh_ input swipe 600 600 200 600 100; shot x; ok "a swipe shows the next photo" "! same photo x"
+sh_ input swipe 200 600 600 600 100; shot x; ok "a swipe back the one before" "same photo x"
+for p in settings storage mix source albums; do panel $p $p; done
+sh_ settings put system user_rotation 1 >/dev/null; shot photo-landscape 4
+panel settings settings-landscape
+sh_ settings put system user_rotation 0 >/dev/null; sleep 2
+sh_ input keyevent 3; sleep 2     # leaving saves which photos were shown
+server down=1; sh_ am force-stop $PKG; open --ez fixedDates true; shot offline 8
+server down=0; config 0.4 3600 ''; panel settings streaming
+rm -f "$OUT"/x*.png
+
+if [ "${1:-}" = update ]; then mkdir -p "$WANT"; cp "$OUT"/*.png "$WANT/"; echo "updated $WANT"; exit $bad; fi
+for f in $( (ls "$OUT"; ls "$WANT" 2>/dev/null) | grep '\.png$' | sort -u); do
+	printf '%-26s ' "$f"
+	if [ ! -f "$WANT/$f" ]; then echo new; bad=1
+	elif [ ! -f "$OUT/$f" ]; then echo missing; bad=1
+	else java android/test/ShotDiff.java "$WANT/$f" "$OUT/$f" "$OUT/${f%.png}.diff.png" || bad=1; fi
+done
+exit $bad

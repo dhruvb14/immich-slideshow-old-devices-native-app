@@ -1,0 +1,172 @@
+package org.immichframe.app;
+
+import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.provider.Settings;
+import android.widget.TextView;
+import java.text.SimpleDateFormat;
+import java.util.Collections;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/** As src/Settings.m does for iOS. */
+final class SettingsPanel extends Panel {
+    private TextView storageRow;
+    private final Runnable limitSet, build = this::rebuild;
+
+    SettingsPanel(FrameActivity f) {
+        super(f, "Photo Frame", null);
+        limitSet = f::syncNow;
+    }
+
+    /* progress comes in several times a second */
+    @Override void refresh() {
+        super.refresh();
+        scroll.removeCallbacks(build);
+        if (child == null)
+            scroll.postDelayed(build, 400);
+    }
+
+    @Override void rebuild() {
+        if (pressed(scroll))            /* not under a finger that holds + */
+            scroll.postDelayed(build, 400);
+        else
+            super.rebuild();
+    }
+
+    private static boolean pressed(android.view.View v) {
+        if (v.isPressed())
+            return true;
+        if (v instanceof android.view.ViewGroup)
+            for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++)
+                if (pressed(((android.view.ViewGroup) v).getChildAt(i)))
+                    return true;
+        return false;
+    }
+
+    void toStorage() {
+        scroll.postDelayed(() -> {
+            int[] row = new int[2], top = new int[2];
+            storageRow.getLocationInWindow(row);
+            scroll.getLocationInWindow(top);
+            scroll.scrollBy(0, row[1] - top[1] - dp(48));
+        }, 600);
+    }
+
+    private static String time(double m) { return String.format(Locale.US, "%02d:%02d", (int) m / 60, (int) m % 60); }
+
+    @Override void fill() {
+        section("Photo sources");
+        for (final Store.Source s : store.sources)
+            toggle(s.name, android.net.Uri.parse(s.url).getHost() + " \u00b7 " + store.statusOf(s), s.on, v -> {
+                s.on = v != 0;
+                store.save();
+                if (s.on)
+                    frame.syncNow();
+                refresh();
+            }, () -> new SourcePanel(this, s).show());
+        row("Add a source\u2026", null, null, () -> new SourcePanel(this, null).show());
+        footer("The address of an immich-slideshow server, as you would open it in a browser. Tap a source to change or delete it. One that is off is neither shown nor checked.");
+
+        section("Album to show");
+        String def = store.usable(store.showDefault);
+        for (final String c : store.choices()) {
+            final Store.Mix m = store.mix(c);
+            TextView change = null;
+            if (m != null) {
+                change = text("Change", 15, BLUE);
+                change.setPadding(dp(16), dp(8), 0, dp(8));
+                change.setFocusable(true);
+                change.setOnClickListener(v -> new MixPanel(this, m).show());
+            }
+            row(store.nameOf(c), c.equals(def) ? "\u2713 default" : null, change, () -> {
+                store.showDefault = c;
+                store.showNow = null;
+                store.save();
+                rebuild();
+            });
+        }
+        row("New mix\u2026", null, null, () -> new MixPanel(this, null).show());
+        footer("The default, also after a restart. To show another one just for now, tap the photo, then Albums. A mix combines several.");
+
+        section("Storage");
+        stepper("Limit for saved photos", Math.ceil(store.limitMB / 1000), 0, 1000, 1, false, v -> v == 0 ? "automatic" : (int) v + " GB", v -> {
+            store.limitMB = v * 1000;
+            store.save();
+            /* once it stays put: 1 GB on the way to 10 must not delete anything */
+            frame.later(limitSet, 3000);
+        });
+        storageRow = row(store.streaming() ? "Streaming ahead" : "Whole albums saved", store.storageText(), null, null);
+        String streaming = store.streamingText();
+        footer(streaming != null ? streaming : "Automatic uses the free space but leaves 2 GB. Albums that do not fit are streamed ahead: a part of each is kept here and replaced as it is shown.");
+
+        section("Slideshow");
+        stepper("Show each photo for", store.seconds, 3, 3600, 1, false, v -> (int) v + " seconds", v -> { store.seconds = v; store.save(); });
+        stepper("Crossfade", store.fade, 0, 5, 0.5, false, v -> String.format(Locale.US, "%.1f seconds", v), v -> { store.fade = v; store.save(); });
+        toggle("Shuffle", null, store.shuffle, v -> { store.shuffle = v != 0; store.save(); }, null);
+        footer("A photo comes back only after all the others were shown.");
+
+        section("New photos");
+        stepper("Check for new photos", store.syncMinutes, 5, 1440, 5, false, v -> "every " + (int) v + " minutes", v -> { store.syncMinutes = (int) v; store.save(); });
+        row(store.syncing() ? "Checking\u2026" : "Check now", null, null, () -> { frame.syncNow(); refresh(); });
+        toggle("Show \u201cServer offline\u201d", null, store.offlineBanner, v -> { store.offlineBanner = v != 0; store.save(); }, null);
+        footer("After 15 minutes without a server, a red line at the top says so. Turn it off to use the frame where the server is never available; saved photos keep playing.");
+
+        section("Dark at night");
+        toggle("Black screen at night", null, store.night, v -> { store.night = v != 0; store.save(); }, null);
+        stepper("From", store.nightStart, 0, 1410, 30, true, SettingsPanel::time, v -> { store.nightStart = (int) v; store.save(); });
+        stepper("Until", store.nightEnd, 0, 1410, 30, true, SettingsPanel::time, v -> { store.nightEnd = (int) v; store.save(); });
+
+        section("Staying on screen");
+        boolean on = Keeper.homeEnabled(frame), home = Keeper.isHome(frame);
+        toggle("Be the home screen", !on ? null : home ? "\u2713 it is" : "Not picked in Android yet: tap here", on, v -> {
+            Keeper.enableHome(frame, v != 0);
+            if (v != 0)
+                pickHome();
+            refresh();
+        }, on && !home ? this::pickHome : null);
+        row("Open another app\u2026", null, null, this::otherApp);
+        if (Keeper.canOpenItself() && !home) {
+            final long until = Keeper.awayUntil(frame);
+            row(until > 0 ? "Bring the frame back as usual" : "Stay away for 30 minutes", until > 0 ? "The frame stays away until "
+                    + new SimpleDateFormat("HH:mm", Locale.US).format(new Date(until)) + " once you press Home" : null, null, () -> {
+                Keeper.stayAway(frame, until == 0);
+                rebuild();
+            });
+        }
+        footer(home ? "The frame opens after a restart, a crash and with the Home button. To get Android's own home screen back, switch this off."
+                : Keeper.canOpenItself() ? "The frame comes back after a restart or a crash, and 5 minutes after you leave it. As the home screen it is there at once."
+                : "This version of Android does not let an app open itself. As the home screen, the frame opens after a restart and a crash.");
+    }
+
+    private void pickHome() {
+        try {
+            frame.startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));
+        } catch (ActivityNotFoundException e) {         /* then Android asks when Home is pressed */
+            frame.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME));
+        }
+    }
+
+    private void otherApp() {
+        final PackageManager pm = frame.getPackageManager();
+        List<ResolveInfo> apps = pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0);
+        Collections.sort(apps, new ResolveInfo.DisplayNameComparator(pm));
+        Panel p = new Panel(frame, "Open another app", null);
+        p.section(null);
+        for (final ResolveInfo r : apps)
+            if (!r.activityInfo.packageName.equals(frame.getPackageName()))
+                p.row(r.loadLabel(pm).toString(), null, null, () -> {
+                    try {
+                        frame.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                .setComponent(new ComponentName(r.activityInfo.packageName, r.activityInfo.name)));
+                    } catch (ActivityNotFoundException | SecurityException e) {
+                        store.log("could not open " + r.activityInfo.packageName);
+                    }
+                });
+        open(p);
+    }
+}

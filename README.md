@@ -1,13 +1,14 @@
-# Photo Frame for old iPads
+# Photo Frame for old iPads and Android tablets
 
-**About 15 minutes per iPad, jailbreak and app together**, not counting the setup of
+**iPad: about 15 minutes, jailbreak and app together. Android: a few minutes**, not counting the setup of
 the [server](#requirements) it needs. Longer if the jailbreak takes many tries.
 *(Aside: building the app takes about a second on an M1 Mac.)*
 
-A native photo frame app for a jailbroken iPad 2 on iOS 9. It shows the
+A native photo frame app for a jailbroken iPad 2 on iOS 9, and for Android 5 and
+newer. It shows the
 photos of one or more
 [immich-slideshow-old-devices](https://github.com/damarte/immich-slideshow-old-devices)
-servers, keeps them on the iPad, and comes back by itself after a crash, a hang
+servers, keeps them on the device, and comes back by itself after a crash, a hang
 or a restart.
 
 > [!IMPORTANT]
@@ -17,27 +18,31 @@ or a restart.
 > talk to Immich directly and shows nothing without that server. See
 > [Requirements](#requirements).
 
-- Plays from the iPad's own storage, so it keeps going without Wi-Fi or a server
+- Plays from the device's own storage, so it keeps going without Wi-Fi or a server
 - Checks for new photos on a schedule and removes the ones you removed
-- Any number of sources, added, changed and switched off on the iPad
+- Any number of sources, added, changed and switched off on the device
 - Pin one album, show them all, or save mixes of several
 - Storage limit: albums that do not fit are streamed ahead, thousands of photos deep
 - Says so when a server has been away for 15 minutes, unless you turn that off
 - Slide time, crossfade, shuffle, and a black screen at night
 - Portrait and landscape: photos for both are downloaded up front, so turning the
-  iPad needs no server
+  device needs no server
 
-**Works with:** the iPad 2 on iOS 9. Tested only on 9.3.5 (Wi-Fi model, iPad2,1,
+**Works with, iPad:** the iPad 2 on iOS 9. Tested only on 9.3.5 (Wi-Fi model, iPad2,1,
 A1395); every other iOS 9 version, 9.0 to 9.3.6, should work the same.
+
+**Works with, Android:** one APK for Android 5.0 and newer, any processor, also the
+Go edition. Tested in an emulator with Android 5.0, not yet on a real device.
 
 ## Contents
 
 | | | |
 |---|---|---|
 | | [Requirements](#requirements) | what you need first |
-| **Part 1** | [Jailbreak the iPad](#part-1-jailbreak-the-ipad) | once per iPad; skip it if yours already is |
-| **Part 2** | [Build and install the app](#part-2-build-and-install-the-app) | on the Mac |
-| **Part 3** | [Using the app](#part-3-using-the-app) | a walkthrough with pictures |
+| **iPad 1** | [Jailbreak the iPad](#part-1-jailbreak-the-ipad) | once per iPad; skip it if yours already is |
+| **iPad 2** | [Build and install the app](#part-2-build-and-install-the-app) | on the Mac |
+| **Android** | [Build, install and keep it on screen](#android) | instead of parts 1 and 2 |
+| **Then** | [Using the app](#part-3-using-the-app) | a walkthrough with pictures |
 | | [Troubleshooting](#troubleshooting) · [How it works](#how-it-works) · [Credits](#credits) | |
 
 ## Requirements
@@ -48,9 +53,10 @@ A1395); every other iOS 9 version, 9.0 to 9.3.6, should work the same.
    [its installation guide](https://github.com/damarte/immich-slideshow-old-devices#installation)
    first, and check that the slideshow opens in a browser. That address is what
    you give this app.
-2. An iPad 2 on iOS 9 that can reach that server. Once photos are saved it
-   can be away from it.
-3. A Mac with Apple's Command Line Tools, to build and install.
+2. An iPad 2 on iOS 9, or a device with Android 5 or newer, that can reach that
+   server. Once photos are saved it can be away from it.
+3. For an iPad: a Mac with Apple's Command Line Tools, to build and install.
+   For Android: a Mac or Linux computer with Java and the Android SDK.
 
 ## Part 1: Jailbreak the iPad
 
@@ -243,10 +249,65 @@ This takes off the app, its background job, its settings and the photos saved on
 the iPad. Add `keep` after the address to leave settings and photos for a later
 install. The jailbreak, OpenSSH and your server stay as they are.
 
+## Android
+
+No jailbreak and no root. `ADDRESS` stands for the device's IP address.
+
+### Step 1: Get the code and build it
+
+You need a JDK (11 or newer) and the Android SDK with `platforms;android-34` and
+its build-tools. No Android Studio, no Gradle.
+
+```bash
+git clone https://github.com/dhruvb14/immich-slideshow-old-devices-native-app.git
+cd immich-slideshow-old-devices-native-app
+android/build.sh
+```
+
+The result is `build/android/PhotoFrame.apk`. To have your servers in it from the
+start, fill in `sources.local.json` as in
+[part 2, step 3](#step-3-set-up-your-albums-optional).
+
+### Step 2: Install
+
+1. On the device: Settings > About, tap **Build number** seven times. Then in
+   Developer options switch on **USB debugging**.
+2. Connect it by USB, allow this computer on its screen, and:
+
+   ```bash
+   android/install.sh
+   ```
+
+   Over the network instead, once `adb` works there: `android/install.sh ADDRESS`
+
+You can also copy the APK to the device and open it there. Android then asks to
+allow installing from that app.
+
+Later versions install over it and keep settings and photos, when built on the
+same computer: each has a signing key of its own.
+
+### Step 3: Keep it on screen
+
+In the app: **Settings > Be the home screen**, and pick Photo Frame in the list
+Android shows. The frame then opens after a restart, after a crash and with the Home
+button. To use another app: **Settings > Open another app...**. Switch it off to get
+the usual home screen back.
+
+- **Android 10 and newer:** do this. They do not let an app open itself any other way.
+- **Android 5 to 9:** not needed. The app comes back by itself after a restart or a
+  crash, and 5 minutes after you leave it.
+
+Also switch off the screen lock (Android's Settings > Security), or the device waits
+for the code after a restart.
+
+Let's Encrypt certificates work on every version: the app brings the root
+certificate that Android before 7.1 lacks.
+
 ## Part 3: Using the app
 
 The pictures come from the automatic [screenshot test](docs/testing.md#screenshots):
-a newer iOS with made-up photos, so yours looks slightly different.
+a newer iOS with made-up photos, so yours looks slightly different. The Android app
+has the same screens, with **Change** in place of the (i).
 
 ### The slideshow
 
@@ -292,14 +353,18 @@ offline"** in Settings.
 
 ### Leaving the app
 
-It opens again by itself 5 minutes after you press Home. For longer, tap **Stay
+**iPad, and Android 5 to 9:** it opens again by itself 5 minutes after you press Home. For longer, tap **Stay
 away for 30 minutes** in Settings first.
+
+**Android, as the home screen:** Settings > Open another app... The Home button
+brings the frame back.
 
 **Every feature in detail:** [docs/features.md](docs/features.md)
 
 ## Troubleshooting
 
-- **See the screen from the Mac:** `./snapshot.sh IPAD_IP`, or with
+- **Android, see the screen:** `adb exec-out screencap -p > screen.png`
+- **iPad, see the screen from the Mac:** `./snapshot.sh IPAD_IP`, or with
   `settings`, `storage`, `albums` or `mix` after it.
 - **Install fails right after a restart:** give the iPad a minute, run it again.
 - **"certificate" or "secure connection" errors under a source:** install the
@@ -322,6 +387,7 @@ away for 30 minutes** in Settings first.
 | `src/keeper.c` | `immichframe-keeper`, a root LaunchDaemon that keeps the app on screen |
 | `src/UIKitMini.h`, `stubs/` | the little of UIKit used here, and link stubs |
 | `pkg/` | Info.plist, icon, the daemon's plist and entitlements |
+| `android/` | the Android app: `Store.java` and `FrameActivity.java` do what `Store.m` and `main.m` do |
 
 **Syncing.** The photo list comes from the server's `manifest.php`, or on older
 versions from the page itself; photos from `proxy.php`, cut to this screen,
@@ -335,6 +401,10 @@ than half would go.
 **Staying up.** The app writes a heartbeat from its main thread every 5 seconds.
 The keeper opens the app when it is not running, kills and reopens it after 60
 seconds without a beat, and brings it back 5 minutes after Home.
+
+**Staying up on Android.** The app watches its own main thread and ends itself after
+60 seconds without a beat. As the home screen, Android opens it again; before
+Android 10 an alarm does, set a little ahead all the time the app runs.
 
 **Building without an iOS SDK.** Apple's compiler still emits armv7, but no
 current SDK has it. Foundation's headers come from the macOS SDK, the needed

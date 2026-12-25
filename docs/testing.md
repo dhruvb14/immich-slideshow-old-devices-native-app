@@ -3,12 +3,16 @@
 | What | How |
 |---|---|
 | Settings, syncing, albums, storage limit, streaming ahead, offline | `test/run.sh`, on a Mac against a fake server (`test/server.py`) |
+| The same for Android | `android/test/run.sh`, on any computer |
 | Compiles for the iPad | `./build.sh` |
 | Screens look as before | `test/screens.sh`, in a simulator |
+| Android: compiles | `android/build.sh` |
+| Android: screens look as before, taps and swipes work | `android/test/device.sh`, in an emulator |
+| Android: comes back after a crash, a hang, a kill, a restart | `android/test/device.sh staying` |
 | Screens on the real device | `./snapshot.sh IPAD_IP [settings\|storage\|albums\|mix]` |
 
-GitHub Actions runs the first three on every push and pull request
-(`.github/workflows/ios.yml`) and keeps the built app and the pictures as
+GitHub Actions runs all but the real device on every push and pull request
+(`.github/workflows/ios.yml` and `android.yml`, with Android 5.0 and 14) and keeps the built app and the pictures as
 downloads.
 
 ## The fake server
@@ -38,11 +42,17 @@ Changed on purpose? `test/screens.sh update`, look at the pictures, commit them.
 If only GitHub's pictures differ, take the ones from its download. It needs Xcode
 and takes about 3 minutes.
 
-Pictures of another system go in a folder next to `ios`, from the same fake
-server (`test/server.py`; `/set?pictures=1` gives it photos).
+**Android:** start an emulator with `android/test/emulator.sh 21`, then
+`android/test/device.sh`, or with `update` to accept the new pictures. Each Android
+version has a folder of its own, `test/screenshots/android-21`, because they draw
+text and switches differently. The script erases the app's settings, so it refuses
+real devices.
 
 ## Not covered
 
-What no part of this covers: touch, the background job, and anything only iOS 9 does.
+**iOS:** touch, the background job, and anything only iOS 9 does.
 No hosted machine has an iOS 9 device, so try those on an iPad before a release.
 One trap: iOS 9 crashes on `dictionary[key] = nil`, which newer systems accept.
+
+**Android:** what makers change, such as battery savers that end apps, and versions
+other than 5.0 and 14.
