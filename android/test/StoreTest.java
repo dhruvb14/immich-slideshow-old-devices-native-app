@@ -36,7 +36,7 @@ public class StoreTest {
     static int count(Store s) { return s.photosFor(W, H).size(); }
     static int turned(Store s) { return s.photosFor(H, W).size(); }
     static String key(String p) { File f = new File(p); return f.getParentFile().getParentFile().getName() + "/" + f.getName(); }
-    static void showAll(Store s) { for (String p : s.photosFor(W, H)) s.shown(p); }
+    static void showAll(Store s) { for (String p : s.photosFor(W, H)) { s.shown(p); last = key(p); } }
     static Store again(Store s) throws Exception {      /* a restart */
         s.saveSeen(); run(100); s.save();
         return open(s.folder);
@@ -176,18 +176,18 @@ public class StoreTest {
         ok(count(s) == 2 && same == 0, "a round does not begin with the last of the one before, also after a restart and a turn");
         p6 = s.sources.get(0); p2 = s.sources.get(1);
         p2.url = base + "&n=1"; for (int i = 0; i < 3; i++) check(s);
-        s.shown(s.photosFor(W, H).get(0));
+        showAll(s);
         ok(count(s) == 1, "a single photo comes again");
         s.showDefault = p6.id; s.shuffle = false;
         showAll(s);
         List<String> order = new ArrayList<>();
-        for (int i = 0; i < 6; i++) { String p = s.photosFor(W, H).get(0); order.add(new File(p).getName()); s.shown(p); }
+        for (int i = 0; i < 6; i++) { String p = s.photosFor(W, H).get(0); order.add(new File(p).getName()); s.shown(p); last = key(p); }
         List<String> sorted = new ArrayList<>(order); Collections.sort(sorted);
         ok(order.equals(sorted) && count(s) == 6, "without shuffle: in order");
         s.shuffle = true;
         s.saveSeen(); run(100); s.save();
         Files.write(seen.toPath(), utf("{\"" + p6.id + "\": [\"photo-000\", \"photo-004\"], \"gone\": [\"x\"]}"));
-        s = open(dir);
+        s = open(dir); last = null;             /* it does not say which was the last */
         ok(count(s) == 4 && play(s, 4) == 4 && count(s) == 6, "seen.json of an older version");
 
         /* one album streamed ahead, with a whole one */
@@ -232,7 +232,7 @@ public class StoreTest {
             check(s);
         }
         ok(ever.size() == 40 && !s.wantsMore(), "all 40 come by, each once");
-        for (String p : s.photosFor(W, H)) s.shown(p);
+        showAll(s);
         set("down=1");
         ok(!check(s) && count(s) == 10 && there(s.photosFor(W, H).get(9)), "server down, all shown: they start over, none is deleted");
         s.save(); s = open(dir); big = s.sources.get(0);
