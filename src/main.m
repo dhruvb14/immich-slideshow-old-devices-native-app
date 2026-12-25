@@ -47,7 +47,7 @@ static UIImage *trimmed(UIImage *raw)
 	NSMutableArray<NSString *> *_queue;     /* still to show in this round */
 	NSMutableArray<NSString *> *_shown;     /* for going back */
 	NSTimer *_tick, *_next;
-	NSDate *_nextSync, *_awakeUntil, *_barUntil, *_settingsUntil, *_lastSync, *_lastProbe;
+	NSDate *_nextSync, *_awakeUntil, *_barUntil, *_settingsUntil, *_lastSync, *_lastProbe, *_lastSave;
 	CGSize _size;
 	BOOL _paused, _loading, _asleep, _running, _again, _syncAgain;
 	dispatch_queue_t _decode;
@@ -187,6 +187,7 @@ static UIImage *trimmed(UIImage *raw)
 	[_tick invalidate];
 	[_next invalidate];
 	_tick = _next = nil;
+	[_store saveSeen];
 	[self wake];
 }
 
@@ -220,6 +221,10 @@ static UIImage *trimmed(UIImage *raw)
 	if (_store.offlineBanner && !_store.syncing && (!_lastProbe || fabs([_lastProbe timeIntervalSinceNow]) > 300)) {
 		_lastProbe = now;
 		[_store probe:^{ self->_nextSync = nil; }];
+	}
+	if (!_lastSave || fabs([_lastSave timeIntervalSinceNow]) > 60) {
+		_lastSave = now;
+		dispatch_async(dispatch_get_global_queue(0, 0), ^{ [self->_store saveSeen]; });
 	}
 	[self updateOffline];
 	if (!_asleep && !_paused && !_loading && !_next.isValid)
@@ -298,19 +303,14 @@ static UIImage *trimmed(UIImage *raw)
 
 - (NSString *)takeNext
 {
-	if (!_queue.count) {
+	if (!_queue.count)
 		[_queue addObjectsFromArray:[_store photosForSize:_size]];
-		if (_store.shuffle)
-			for (NSUInteger i = _queue.count; i > 1; i--)
-				[_queue exchangeObjectAtIndex:i - 1 withObjectAtIndex:arc4random_uniform((unsigned)i)];
-		if (_queue.count > 1 && [_queue[0] isEqual:_shown.lastObject])
-			[_queue exchangeObjectAtIndex:0 withObjectAtIndex:_queue.count - 1];
-	}
 	while (_queue.count) {
 		NSString *p = _queue[0];
 		[_queue removeObjectAtIndex:0];
 		if ([[NSFileManager defaultManager] fileExistsAtPath:p])        /* or it made room for another */
 			return p;
+		[_store drop:p];
 	}
 	return nil;
 }
@@ -362,6 +362,8 @@ static UIImage *trimmed(UIImage *raw)
 	if (!_running)
 		return;
 	if (!image) {           /* deleted meanwhile, or damaged: the next one, soon */
+		if ([[NSFileManager defaultManager] fileExistsAtPath:path])
+			[_store shown:path];    /* no memory for it: the round must end all the same */
 		_next = [NSTimer scheduledTimerWithTimeInterval:0.5 target:self selector:@selector(advance) userInfo:nil repeats:NO];
 		return;
 	}
