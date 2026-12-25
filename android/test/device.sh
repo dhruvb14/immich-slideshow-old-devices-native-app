@@ -42,7 +42,11 @@ config() {      # config LIMIT-MB SECONDS EXTRA: from nothing, and wait for the 
 	sleep 1
 }
 shot() { sleep "${2:-2}"; a exec-out screencap -p > "$OUT/$1.png"; }
-panel() { open --es panel "$1"; shot "$2" 3; open --es panel none; }
+panel() {       # once nothing moves: the scroll bar fades out only after a while
+	open --es panel "$1"; shot "$2" 3
+	for _ in $(seq 8); do cp "$OUT/$2.png" "$OUT/x.png"; shot "$2" 1; cmp -s "$OUT/$2.png" "$OUT/x.png" && break; done
+	open --es panel none
+}
 same() { java android/test/ShotDiff.java "$OUT/$1.png" "$OUT/$2.png" "$OUT/x.png" >/dev/null; }
 # These read all of the output: stopping early is an error to "pipefail".
 pid() { { sh_ ps -A 2>/dev/null; sh_ ps; } | awk "/$PKG/ && !p {p = \$2} END {print p}"; }
