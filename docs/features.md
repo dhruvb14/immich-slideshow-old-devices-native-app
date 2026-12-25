@@ -101,8 +101,7 @@ The app comes back after a crash, a hang or a restart.
 
 **iOS:** a background job, `immichframe-keeper`, opens it when it is gone (about
 5 seconds), restarts it after 60 seconds without a sign of life, and brings it
-back 5 minutes after Home. *Stay away for 30 minutes* in Settings, before
-pressing Home, gives you longer.
+back 5 minutes after Home.
 
 **Android:** *Be the home screen* in Settings makes Android itself open it, at once,
 after a restart, a crash and with the Home button. Android 10 and newer allow no
@@ -116,6 +115,25 @@ that and opens the other one at once, by the name Android's own list has for it.
 several others that is the one used before Photo Frame, or Android asks when this is not
 known. *Open another app...* starts with the other home screens, to see one just once.
 
+### Staying away
+
+In Settings, before leaving the app:
+
+- **Stay away for 30 minutes**, also after a crash or a restart meanwhile.
+- **Stay away until I switch it back on**: nothing opens the frame by itself, not after
+  Home, a crash, a restart, a flat battery or an update of the app. It still opens from
+  its icon and shows photos, and that does not end it. So that no frame is left like this
+  by accident, a line at the top says so for 10 seconds whenever the slideshow opens or
+  its bar is shown.
+
+**Bring the frame back as usual** ends either. A hang while the frame is in use is ended
+in any case, and the frame opened again.
+
+**Android:** as the home screen, staying away gives that up and opens the other home
+screen. Bringing the frame back switches *Be the home screen* on again, and Android may
+ask which one to use. Android 10 and newer offer only the second choice, and only as the
+home screen: they would not let the frame open after the 30 minutes.
+
 ## Files
 
 **iOS:** in `/var/mobile/Library/ImmichFrame/`
@@ -127,5 +145,6 @@ known. *Open another app...* starts with the other home screens, to see one just
 | `seen.json` | photos already shown, while streaming ahead |
 | `cache/<source>/<width>x<height>/<photo>.jpg` | the photos |
 | `app.log` | checks and errors |
+| `pause-until` | while staying away: the time it ends (seconds since 1970), or `until switched back on` |
 
-**Android:** the same files in the app's private folder, which Android does not back up.
+**Android:** the same files, but `pause-until`, in the app's private folder, which Android does not back up.

@@ -50,6 +50,11 @@ public class StoreTest {
         ok("{\"a\": [1, 2.5, \"\\\"\\u0001\u00e9\", null, true]}\n".equals(Json.write(Json.parse("{\"a\":[1,2.5,\"\\\"\\u0001\\u00e9\",null,true]}"))), "JSON there and back");
         ok(Json.parse("{\"a\":1") == null && Json.parse("[1] x") == null && Json.parse("") == null, "broken JSON is refused");
 
+        long now = 1700000000000L;
+        ok(Store.awayUntil(now + 1800000, now) == now + 1800000 && Store.awayUntil(now - 1, now) == 0 && Store.awayUntil(0, now) == 0, "away for 30 minutes, and no longer");
+        ok(Store.awayUntil(now + 7200000, now) == 0, "a wrong clock does not keep it away for ever");
+        ok(Store.awayUntil(Store.FOR_GOOD, now) == Store.FOR_GOOD && Store.awayUntil(Store.FOR_GOOD, 0) == Store.FOR_GOOD, "away until switched back on, whatever the clock says");
+
         Store s = open(dir);
         ok(s.sources.isEmpty() && s.seconds == 10, "defaults without a config");
         ok(Store.cleanURL("  ") == null && Store.cleanURL("ftp://x/") == null && Store.cleanURL("https://") == null && Store.cleanURL("a b") == null, "bad addresses refused");

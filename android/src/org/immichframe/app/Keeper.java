@@ -1,5 +1,6 @@
 package org.immichframe.app;
 
+import android.app.ActivityManager;
 import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.content.ComponentName;
@@ -105,28 +106,49 @@ final class Keeper {
         return PendingIntent.getActivity(c, 1, frame(c), PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0));
     }
 
+    /** when it may: while it stays away not before that ends */
     static void openIn(Context c, long ms) {
+        long until = awayUntil(c);
+        if (until == Store.FOR_GOOD)
+            cancel(c);
+        else
+            alarm(c, Math.max(ms, until - System.currentTimeMillis()));
+    }
+
+    private static void alarm(Context c, long ms) {
         if (canOpenItself() && !isHome(c))
             ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + ms, open(c));
     }
 
     static void cancel(Context c) { ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).cancel(open(c)); }
 
-    static long awayUntil(Context c) {
-        long t = prefs(c).getLong("awayUntil", 0), now = System.currentTimeMillis();
-        return t > now && t < now + 3600000 ? t : 0;
+    /** 0: it does not stay away, Store.FOR_GOOD: until switched back on */
+    static long awayUntil(Context c) { return Store.awayUntil(prefs(c).getLong("awayUntil", 0), System.currentTimeMillis()); }
+
+    /** As the home screen it gives that up meanwhile, or Home and a restart would open it. */
+    static void stayAway(Context c, long until) {
+        boolean home = isHome(c);
+        prefs(c).edit().putLong("awayUntil", until).putBoolean("wasHome", home).apply();
+        if (home)
+            giveHomeBack(c);
+        expect(c);
     }
 
-    static void stayAway(Context c, boolean on) {
-        prefs(c).edit().putLong("awayUntil", on ? System.currentTimeMillis() + 1800000 : 0).apply();
+    static void comeBack(Context c) {
+        prefs(c).edit().putLong("awayUntil", 0).apply();
+        expect(c);
     }
 
     /** Called every minute: when Android ends the app without a word, the alarm set last opens it. */
-    static void expect(Context c) { openIn(c, 100000); }
-
-    static void left(Context c) {
-        openIn(c, Math.max(300000, awayUntil(c) - System.currentTimeMillis()));
+    static void expect(Context c) {
+        if (awayUntil(c) == 0 && prefs(c).getBoolean("wasHome", false)) {
+            prefs(c).edit().remove("wasHome").apply();
+            enableHome(c, true);
+        }
+        openIn(c, 100000);
     }
+
+    static void left(Context c) { openIn(c, 300000); }
 
     /* ---- crashes and hangs ---- */
 
@@ -134,7 +156,7 @@ final class Keeper {
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
             StringWriter w = new StringWriter();
             e.printStackTrace(new PrintWriter(w));
-            restart(c, "crashed: " + w);
+            restart(c, "crashed: " + w, false);
         });
         Thread t = new Thread(() -> {
             for (;;) {
@@ -145,14 +167,22 @@ final class Keeper {
                 StringBuilder s = new StringBuilder("hung for 60 seconds, at:");
                 for (StackTraceElement x : Looper.getMainLooper().getThread().getStackTrace())
                     s.append("\n\tat ").append(x);
-                restart(c, s.toString());
+                restart(c, s.toString(), inFront());
             }
         }, "watchdog");
         t.setDaemon(true);
         t.start();
     }
 
-    private static synchronized void restart(App c, String why) {
+    /* one that hangs does not notice that it was left */
+    private static boolean inFront() {
+        ActivityManager.RunningAppProcessInfo i = new ActivityManager.RunningAppProcessInfo();
+        ActivityManager.getMyMemoryState(i);
+        return i.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND;
+    }
+
+    /** inUse: open it again also while it stays away */
+    private static synchronized void restart(App c, String why, boolean inUse) {
         try {
             c.store.log(why);
             /* one that crashes over and over must not lock anybody out of the device */
@@ -164,7 +194,14 @@ final class Keeper {
                 c.store.log("5 crashes in a row: no longer the home screen");
                 enableHome(c, false);
             }
-            openIn(c, n >= 5 ? 60000 : 2000);
+            /* Android opens again by itself what was in front when it died */
+            if (!inUse && awayUntil(c) != 0)
+                for (ActivityManager.AppTask t : ((ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE)).getAppTasks())
+                    t.finishAndRemoveTask();
+            if (inUse)
+                alarm(c, n >= 5 ? 60000 : 2000);
+            else
+                openIn(c, n >= 5 ? 60000 : 2000);
         } catch (Throwable e) { /* going down anyway */ }
         Process.killProcess(Process.myPid());
         System.exit(10);

@@ -64,6 +64,10 @@ shot screen offline
 curl -sf "http://127.0.0.1:$P/set?down=0" >/dev/null
 config A ', "offlineMinutes": 0'; sed -i '' 's/"limitMB": 5000/"limitMB": 0.2/' "$D/config.json"; start
 shot settings streaming
+config A ''; start
+shot staying staying
+echo "until switched back on" > "$D/pause-until"; start
+shot bar away; shot staying staying-away
 
 if [ "${1:-}" = update ]; then mkdir -p $WANT; rm -f $WANT/*.png; cp "$OUT"/*.png $WANT/; echo "updated $WANT"; exit; fi
 bad=0

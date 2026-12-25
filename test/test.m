@@ -1,5 +1,6 @@
 #import "Store.h"
 #include "bars.h"
+#include "keeper.h"
 static int bad;
 #define OK(c, ...) do { if (c) printf("ok   "); else { printf("FAIL "); bad++; } printf(__VA_ARGS__); puts(""); } while (0)
 static NSString *port;
@@ -174,6 +175,26 @@ int main(int c, char **v) { @autoreleasepool {
 	NSString *mid = s.showing;
 	s = [[Store alloc] initWithFolder:hand];
 	OK([s.showing isEqual:mid] && s.mixes[0].sids.count == 2, "the same after a restart");
+
+	/* staying away, and what the keeper does */
+	double now = 1700000000;
+	OK(paused_until("1700001800\n", now) == now + 1800 && !paused_until("1699999999\n", now) && !paused_until("", now), "away for 30 minutes, as older versions wrote it");
+	OK(!paused_until("1700090000\n", now) && !paused_until("inf", now) && !paused_until("nan", now), "a wrong clock does not pause for ever");
+	OK(paused_until(FOR_GOOD, now) == -1 && paused_until(FOR_GOOD, 0) == -1 && paused_until(FOR_GOOD, 4e9) == -1, "away until switched back on, whatever the clock says");
+	OK(strtod(FOR_GOOD, NULL) == 0, "which older versions read as no pause");
+	OK(decide(0, 1, 'f', 5, 900, 900, 900) == FINE && decide(0, 1, 'f', 60, 900, 900, 900) == HUNG && decide(0, 1, 0, 0, 900, 900, 900) == HUNG, "in front: a hang ends");
+	OK(decide(0, 1, 'f', 999, 44, 40, 900) == NOTHING, "just opened: time to start");
+	OK(decide(0, 1, 'b', 299, 900, 900, 900) == NOTHING && decide(0, 1, 'b', 300, 900, 900, 900) == BRING_BACK, "left: back after 5 minutes");
+	OK(decide(0, 1, 'b', 5, 900, 5, 5) == BRING_BACK, "or at once when the keeper just started");
+	OK(decide(0, 0, 'f', 5, 5, 5, 900) == OPEN && decide(0, 0, 'b', 5, 900, 900, 900) == OPEN && decide(0, 0, 0, 0, 900, 0, 0) == OPEN, "gone: opened");
+	OK(decide(1, 1, 'f', 60, 900, 900, 900) == HUNG && decide(1, 1, 'f', 5, 900, 900, 900) == NOTHING, "away, but open: a hang still ends");
+	OK(decide(1, 1, 'f', 86400, 900, 5, 900) == NOTHING, "away, and opened after a crash: its last beat is an old one");
+	int opened = 0;
+	for (int running = 0; running < 2; running++) for (int st = 0; st < 3; st++) for (long age = 0; age < 100000; age += 50) for (long up = 0; up < 200; up += 5) {
+		int d = decide(1, running, "fb"[st], age, 900, up, up);
+		opened += d != NOTHING && !(running && st == 0 && d == HUNG);
+	}
+	OK(!opened, "away: never opened after it was left, crashed or the iPad restarted");
 	printf("%d failed\n", bad);
 	return bad != 0;
 } }

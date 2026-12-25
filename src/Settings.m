@@ -1,4 +1,5 @@
 #import "Settings.h"
+#include "keeper.h"
 
 #define PAUSE_FILE @"/pause-until"
 
@@ -128,6 +129,10 @@ enum { T_SECONDS = 1, T_FADE, T_SHUFFLE, T_SYNC, T_NIGHT, T_FROM, T_TO, T_LIMIT,
 {
 	[self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:STORAGE] atScrollPosition:1 animated:NO];
 }
+- (void)showStaying
+{
+	[self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:LEAVE] atScrollPosition:1 animated:NO];
+}
 - (void)editMix:(Mix *)mix
 {
 	[self.navigationController pushViewController:[[MixController alloc] initWithStore:_store mix:mix] animated:YES];
@@ -236,13 +241,14 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 	return c;
 }
 
-- (double)pausedUntil
+static double pausedUntil(Store *store)
 {
-	NSString *s = [NSString stringWithContentsOfFile:[_store.folder stringByAppendingString:PAUSE_FILE]
+	NSString *s = [NSString stringWithContentsOfFile:[store.folder stringByAppendingString:PAUSE_FILE]
 						encoding:NSUTF8StringEncoding error:NULL];
-	double t = s.doubleValue;
-	return t > [NSDate date].timeIntervalSince1970 ? t : 0;
+	return paused_until(s.UTF8String ?: "", [NSDate date].timeIntervalSince1970);
 }
+
++ (BOOL)awayForGood:(Store *)store { return pausedUntil(store) < 0; }
 
 #pragma mark table
 
@@ -257,7 +263,7 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 	case SLIDESHOW: return 3;
 	case SYNC:      return 3;
 	case NIGHT:     return 3;
-	default:        return 1;
+	default:        return pausedUntil(_store) ? 1 : 2;
 	}
 }
 
@@ -285,7 +291,8 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 	if (s == SYNC)
 		return @"After 15 minutes without a server, a red line at the top says so. Turn it off to use the frame where the server is never available; photos on this iPad keep playing.";
 	if (s == LEAVE)
-		return @"Otherwise the photo frame comes back 5 minutes after you press Home.";
+		return pausedUntil(_store) < 0 ? @"The app still opens from its icon. That does not switch this off."
+			: @"Otherwise the photo frame comes back 5 minutes after you press Home.";
 	return nil;
 }
 
@@ -333,11 +340,13 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 			return [self cell:@"From" step:T_FROM value:_store.nightStart from:0 to:1410 by:30];
 		return [self cell:@"Until" step:T_TO value:_store.nightEnd from:0 to:1410 by:30];
 	default: {
-		time_t until = [self pausedUntil];
+		time_t until = pausedUntil(_store);
 		char when[16];
+		if (!until)
+			return [self cell:r ? @"Stay away until I switch it back on" : @"Stay away for 30 minutes" detail:nil toggle:0 on:NO];
 		strftime(when, sizeof when, "%H:%M", localtime(&until));
-		return [self cell:until ? @"Bring the frame back as usual" : @"Stay away for 30 minutes"
-			   detail:until ? [NSString stringWithFormat:@"The frame stays away until %s once you press Home", when] : nil toggle:0 on:NO];
+		return [self cell:@"Bring the frame back as usual" detail:until < 0 ? @"Until then nothing opens it by itself, not even a restart"
+			: [NSString stringWithFormat:@"The frame stays away until %s once you press Home", when] toggle:0 on:NO];
 	}
 	}
 }
@@ -375,10 +384,10 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 		[self refresh];
 	} else if (p.section == LEAVE) {
 		NSString *f = [_store.folder stringByAppendingString:PAUSE_FILE];
-		if ([self pausedUntil])
+		if (pausedUntil(_store))
 			[[NSFileManager defaultManager] removeItemAtPath:f error:NULL];
 		else
-			[[NSString stringWithFormat:@"%.0f\n", [NSDate date].timeIntervalSince1970 + 1800]
+			[(p.row ? @FOR_GOOD : [NSString stringWithFormat:@"%.0f\n", [NSDate date].timeIntervalSince1970 + 1800])
 				writeToFile:f atomically:YES encoding:NSUTF8StringEncoding error:NULL];
 		[self refresh];
 	}

@@ -4,7 +4,8 @@
  *  - app not running            -> open it (crash, reboot, swiped away)
  *  - in front but not beating   -> it hangs: kill it, then open it
  *  - left with Home             -> bring it back after LEFT_GRACE seconds
- *  - pause-until in the future  -> do nothing (set from the app's settings)
+ *  - paused (pause-until, set from the app's settings) -> only the second: it was
+ *    opened from its icon, and hangs
  *
  * The app writes "fg" or "bg" to DATA/heartbeat every few seconds.
  */
@@ -20,15 +21,13 @@
 #include <sys/sysctl.h>
 #include <time.h>
 #include <unistd.h>
+#include "keeper.h"
 
 #define BUNDLE_ID   "org.immichframe.app"
 #define PROC_NAME   "ImmichFrame"
 #define DATA        "/var/mobile/Library/ImmichFrame"
 #define LOG         "/var/log/immichframe-keeper.log"
 #define POLL        5
-#define HANG        60    /* seconds without a beat while in front */
-#define LEFT_GRACE  300   /* seconds after Home before coming back */
-#define START_GRACE 45    /* seconds a fresh launch gets to start beating */
 #define FAST_TRIES  6     /* launches in a row before slowing down */
 #define SLOW_WAIT   300
 
@@ -105,16 +104,15 @@ static char beat(long *age)
 
 static int paused(void)
 {
-	double until = 0;
+	char text[64] = "";
 	FILE *f = fopen(DATA "/pause-until", "r");
 
 	if (!f)
 		return 0;
-	if (fscanf(f, "%lf", &until) != 1)
-		until = 0;
+	if (!fgets(text, sizeof text, f))
+		text[0] = 0;
 	fclose(f);
-	/* a wrong clock must not pause the frame for ever */
-	return until > time(NULL) && until < time(NULL) + 86400;
+	return paused_until(text, time(NULL)) != 0;
 }
 
 static int open_app(void)
@@ -146,7 +144,8 @@ int main(void)
 {
 	void *sbs = dlopen("/System/Library/PrivateFrameworks/SpringBoardServices.framework/"
 			   "SpringBoardServices", RTLD_NOW);
-	time_t launched = 0, started = time(NULL);
+	time_t launched = 0, seen = 0, started = time(NULL);
+	pid_t last = 0;
 	CFStringRef *key;
 	int tries = 0;
 
@@ -168,36 +167,42 @@ int main(void)
 		pid_t pid;
 		long age;
 		char state;
+		int away, rc, n;
 
 		if (now < launched)          /* the clock was set back */
 			launched = 0;
-		if (paused() || (pid = find_app()) < 0)
+		if ((pid = find_app()) < 0)
 			continue;
+		if (pid != last || now < seen) {
+			last = pid;
+			seen = now;
+		}
+		away = paused();
 		state = beat(&age);
 
-		if (pid) {
-			if (now - launched < START_GRACE)
-				continue;
-			if (state == 'f' && age < HANG) {
-				tries = 0;
-				continue;
-			}
-			if (state == 'b' && age < LEFT_GRACE && now - started > START_GRACE)
-				continue;
-			if (state != 'b') {
-				say("pid %d: no beat for %ld s, killing it", pid, age);
-				kill(pid, SIGKILL);
-				sleep(2);
-			} else {
-				say("left %ld s ago, bringing it back", age);
-			}
-		} else {
+		switch (decide(away, pid > 0, state, age, now - launched, now - seen, now - started)) {
+		case FINE:
+			tries = 0;
+			continue;
+		case NOTHING:
+			continue;
+		case HUNG:
+			say("pid %d: no beat for %ld s, killing it", pid, age);
+			kill(pid, SIGKILL);
+			sleep(2);
+			break;
+		case BRING_BACK:
+			say("left %ld s ago, bringing it back", age);
+			break;
+		case OPEN:
 			say("not running (last beat '%c' %ld s ago)", state ? state : '-', age);
 		}
 		if (tries >= FAST_TRIES && now - launched < SLOW_WAIT)
 			continue;
 		tries++;
-		if (!open_app())
+		for (n = 0; (rc = open_app()) && away && n < 3; n++)
+			sleep(2);            /* while paused there is no next time */
+		if (!rc)
 			launched = time(NULL);
 	}
 }

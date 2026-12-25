@@ -42,7 +42,7 @@ static UIImage *trimmed(UIImage *raw)
 	Store *_store;
 	UIImageView *_front, *_back;
 	UIView *_dark, *_bar;
-	UILabel *_message, *_info, *_offline;
+	UILabel *_message, *_info, *_offline, *_away;
 	UIButton *_pauseButton;
 	NSMutableArray<NSString *> *_queue;     /* still to show in this round */
 	NSMutableArray<NSString *> *_shown;     /* for going back */
@@ -137,6 +137,16 @@ static UIImage *trimmed(UIImage *raw)
 	_offline.hidden = YES;
 	[v addSubview:_offline];
 
+	_away = [[UILabel alloc] initWithFrame:CGRectMake(0, 28, r.size.width, 28)];
+	_away.autoresizingMask = UIFlexWidth;
+	_away.text = @"This frame will not come back by itself. Settings can change that.";
+	_away.backgroundColor = [UIColor colorWithWhite:0 alpha:0.4];
+	_away.textColor = [UIColor whiteColor];
+	_away.textAlignment = UITextAlignmentCenter;
+	_away.font = [UIFont systemFontOfSize:14];
+	_away.hidden = YES;
+	[v addSubview:_away];
+
 	_dark = [[UIView alloc] initWithFrame:r];
 	_dark.autoresizingMask = UIFlexWidth | UIFlexHeight;
 	_dark.backgroundColor = [UIColor blackColor];
@@ -179,6 +189,7 @@ static UIImage *trimmed(UIImage *raw)
 	_tick = [NSTimer scheduledTimerWithTimeInterval:5 target:self selector:@selector(tick) userInfo:nil repeats:YES];
 	[self tick];
 	[self show:0];
+	[self hintAway];
 }
 
 - (void)stop
@@ -226,6 +237,15 @@ static UIImage *trimmed(UIImage *raw)
 		[self show:0];
 	[self snapshotIfAsked];
 }
+
+/* for some seconds only: it must not burn in */
+- (void)hintAway
+{
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(hideAway) object:nil];
+	_away.hidden = ![SettingsController awayForGood:_store];
+	[self performSelector:@selector(hideAway) withObject:nil afterDelay:10];
+}
+- (void)hideAway { _away.hidden = YES; }
 
 - (void)updateOffline
 {
@@ -422,7 +442,7 @@ static UIImage *trimmed(UIImage *raw)
 
 #pragma mark touch
 
-- (void)hideBar { _bar.hidden = YES; _barUntil = nil; }
+- (void)hideBar { _bar.hidden = _away.hidden = YES; _barUntil = nil; }
 
 - (void)tapped
 {
@@ -438,6 +458,7 @@ static UIImage *trimmed(UIImage *raw)
 		      (unsigned long)[_store countForSize:_size],
 		      _store.syncing ? @"\nchecking for new ones\u2026" : _store.streaming ? @"\nstreaming ahead" : @""];
 	_bar.hidden = NO;
+	[self hintAway];
 	_barUntil = [NSDate dateWithTimeIntervalSinceNow:10];
 }
 
@@ -502,6 +523,7 @@ static UIImage *trimmed(UIImage *raw)
 	};
 	s.closed = ^{           /* or a mix opened on top of it: the time limit stays */
 		[self albumChanged];
+		[self hintAway];
 		self->_nextSync = nil;
 	};
 	UINavigationController *n = [[UINavigationController alloc] initWithRootViewController:s];
@@ -510,7 +532,7 @@ static UIImage *trimmed(UIImage *raw)
 }
 
 /* For looking at the frame from a computer: `echo screen > snapshot-request`
-   (or `bar`, `settings`, `storage`, `mix`, `albums`) in DATA; the picture appears as snapshot.png. */
+   (or `bar`, `settings`, `storage`, `staying`, `mix`, `albums`) in DATA; the picture appears as snapshot.png. */
 - (void)snapshotIfAsked
 {
 	NSString *req = DATA @"/snapshot-request";
@@ -524,7 +546,7 @@ static UIImage *trimmed(UIImage *raw)
 	}
 	if ([what hasPrefix:@"bar"] && _bar.hidden)
 		return [self tapped];
-	BOOL albums = [what hasPrefix:@"albums"], mix = [what hasPrefix:@"mix"], storage = [what hasPrefix:@"storage"], sheet = albums || mix || storage || [what hasPrefix:@"settings"];
+	BOOL albums = [what hasPrefix:@"albums"], mix = [what hasPrefix:@"mix"], storage = [what hasPrefix:@"storage"], staying = [what hasPrefix:@"staying"], sheet = albums || mix || storage || staying || [what hasPrefix:@"settings"];
 	if (sheet && !self.presentedViewController) {
 		if (albums)
 			[self pickAlbum];
@@ -536,6 +558,8 @@ static UIImage *trimmed(UIImage *raw)
 #endif
 		if (storage)
 			[(SettingsController *)((UINavigationController *)self.presentedViewController).viewControllers[0] performSelector:@selector(showStorage) withObject:nil afterDelay:1];
+		if (staying)
+			[(SettingsController *)((UINavigationController *)self.presentedViewController).viewControllers[0] performSelector:@selector(showStaying) withObject:nil afterDelay:1];
 		if (mix)
 			[(SettingsController *)((UINavigationController *)self.presentedViewController).viewControllers[0] editMix:nil];
 		return;         /* taken at the next tick, when it is up */
