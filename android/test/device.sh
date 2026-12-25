@@ -44,8 +44,10 @@ config() {      # config LIMIT-MB SECONDS EXTRA: from nothing, and wait for the 
 shot() { sleep "${2:-2}"; a exec-out screencap -p > "$OUT/$1.png"; }
 panel() { open --es panel "$1"; shot "$2" 3; open --es panel none; }
 same() { java android/test/ShotDiff.java "$OUT/$1.png" "$OUT/$2.png" "$OUT/x.png" >/dev/null; }
-pid() { sh_ ps -A 2>/dev/null | grep -q $PKG && sh_ ps -A | awk "/$PKG/ {print \$2; exit}" || sh_ ps | awk "/$PKG/ {print \$2; exit}"; }
-front() { sh_ dumpsys activity activities | grep -E "mFocusedActivity|mResumedActivity|topResumedActivity|ResumedActivity:" | grep -q $PKG; }
+# These read all of the output: stopping early is an error to "pipefail".
+pid() { { sh_ ps -A 2>/dev/null; sh_ ps; } | awk "/$PKG/ && !p {p = \$2} END {print p}"; }
+calm() { ok "no crash so far" "! sh_ cat /data/data/$PKG/files/app.log | grep -A3 crashed"; }
+front() { sh_ dumpsys activity activities | grep -E "mFocusedActivity|mResumedActivity|topResumedActivity|ResumedActivity:" | grep $PKG >/dev/null; }
 within() { local i; for i in $(seq "$1"); do if front && [ "$(pid)" != "${2:-}" ]; then echo "     ($i s)"; return 0; fi; sleep 1; done; return 1; }
 
 boot() { sh_ cat /proc/sys/kernel/random/boot_id 2>/dev/null || true; }
@@ -63,7 +65,7 @@ if [ "${1:-}" = staying ]; then
 	ok "opens" front
 	old=$(pid); open --es panel crash
 	if [ "$API" -lt 29 ]; then ok "a crash: opens again" "within 20 $old"; fi
-	ok "and the reason is in the log" "sh_ cat /data/data/$PKG/files/app.log | grep -q 'crashed: java.lang.IllegalStateException: on purpose'"
+	ok "and the reason is in the log" "sh_ cat /data/data/$PKG/files/app.log | grep 'crashed: java.lang.IllegalStateException: on purpose' >/dev/null"
 	if [ "$API" -lt 29 ]; then
 		sleep 3; old=$(pid); open --es panel hang
 		ok "a hang: opens again after a minute" "within 100 $old"
@@ -99,10 +101,13 @@ panel settings settings-landscape
 sh_ settings put system user_rotation 0 >/dev/null; sleep 2
 sh_ input keyevent 3; sleep 2     # leaving saves which photos were shown
 server down=1; sh_ am force-stop $PKG; open --ez fixedDates true; shot offline 8
-server down=0; config 0.4 3600 ''; panel settings streaming
+calm
+server down=0; config 0.4 3600 ''; panel settings streaming; calm
 rm -f "$OUT"/x*.png
 
-if [ "${1:-}" = update ]; then mkdir -p "$WANT"; cp "$OUT"/*.png "$WANT/"; echo "updated $WANT"; exit $bad; fi
+if [ "${1:-}" = update ]; then
+	[ $bad = 0 ] || { echo "not updated" >&2; exit 1; }
+	mkdir -p "$WANT"; cp "$OUT"/*.png "$WANT/"; echo "updated $WANT"; exit; fi
 for f in $( (ls "$OUT"; ls "$WANT" 2>/dev/null) | grep '\.png$' | sort -u); do
 	printf '%-26s ' "$f"
 	if [ ! -f "$WANT/$f" ]; then echo new; bad=1

@@ -9,5 +9,6 @@
         <item name="android:windowNoTitle">true</item>
         <item name="android:colorAccent">#007aff</item>
         <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowElevation">0dp</item><!-- every graphics driver draws its own shadow -->
     </style>
 </resources>

@@ -32,7 +32,7 @@ or a restart.
 A1395); every other iOS 9 version, 9.0 to 9.3.6, should work the same.
 
 **Works with, Android:** one APK for Android 5.0 and newer, any processor, also the
-Go edition. Tested in an emulator with Android 5.0, not yet on a real device.
+Go edition. Tested on an Android 14 Go tablet and in an emulator with Android 5.0.
 
 ## Contents
 
