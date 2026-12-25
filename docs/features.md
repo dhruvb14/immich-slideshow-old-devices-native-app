@@ -5,7 +5,7 @@ The app needs a running
 server; it does not talk to Immich directly.
 
 The behaviour below is meant to be the same on every system the app runs on.
-What depends on the system is marked **iOS** (today the only one).
+What depends on the system is marked **iOS** or **Android**.
 
 ## Photo sources
 
@@ -80,12 +80,20 @@ frame that lives where the server cannot be reached. `offlineMinutes` in
 *Settings > Slideshow:* time per photo, crossfade, shuffle. Without shuffle the
 photos come in a fixed order.
 
+A photo comes back only after all the others of what is showing were shown.
+**Android** remembers this across restarts, turning the device and switching albums.
+**iOS** starts a new round then
+([issue 1](https://github.com/dhruvb14/immich-slideshow-old-devices-native-app/issues/1)).
+
 ## Dark at night
 
 Blacks the screen between two times. A tap wakes it for two minutes.
 
 **iOS:** Auto-Brightness keeps working; the app never changes the brightness
 while it is on. With it off, the backlight goes to its lowest at night.
+
+**Android:** the brightness goes to its lowest at night, for this app only. The
+device's own setting, automatic or not, is never changed.
 
 ## Staying on screen
 
@@ -95,6 +103,13 @@ The app comes back after a crash, a hang or a restart.
 5 seconds), restarts it after 60 seconds without a sign of life, and brings it
 back 5 minutes after Home. *Stay away for 30 minutes* in Settings, before
 pressing Home, gives you longer.
+
+**Android:** *Be the home screen* in Settings makes Android itself open it, at once,
+after a restart, a crash and with the Home button. Android 10 and newer allow no
+other way. On Android 5 to 9 the app also manages without: about 2 seconds after a
+crash, within 2 minutes when Android ended it, and 5 minutes after it was left. A
+hang ends after 60 seconds. After 5 crashes in a row, each within a minute of the
+one before, it stops being the home screen, so that the device stays usable.
 
 ## Files
 
@@ -107,3 +122,5 @@ pressing Home, gives you longer.
 | `seen.json` | photos already shown, while streaming ahead |
 | `cache/<source>/<width>x<height>/<photo>.jpg` | the photos |
 | `app.log` | checks and errors |
+
+**Android:** the same files in the app's private folder, which Android does not back up.

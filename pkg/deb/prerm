@@ -1,0 +1,5 @@
+#!/bin/sh
+# the job first: it would open the app again
+launchctl unload /Library/LaunchDaemons/org.immichframe.keeper.plist 2>/dev/null
+killall immichframe-keeper ImmichFrame 2>/dev/null
+exit 0

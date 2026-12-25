@@ -530,6 +530,10 @@ static UIImage *trimmed(UIImage *raw)
 			[self pickAlbum];
 		else
 			[self openSettings];
+#ifdef SCREENS
+		if (!albums)    /* it comes and goes */
+			((UITableViewController *)((UINavigationController *)self.presentedViewController).viewControllers[0]).tableView.showsVerticalScrollIndicator = NO;
+#endif
 		if (storage)
 			[(SettingsController *)((UINavigationController *)self.presentedViewController).viewControllers[0] performSelector:@selector(showStorage) withObject:nil afterDelay:1];
 		if (mix)
@@ -556,6 +560,9 @@ static UIImage *trimmed(UIImage *raw)
 }
 - (BOOL)application:(id)app didFinishLaunchingWithOptions:(NSDictionary *)options
 {
+#ifdef SCREENS
+	[UIView setAnimationsEnabled:NO];       /* no picture of a window halfway up on a slow Mac */
+#endif
 	Store *store = [[Store alloc] initWithFolder:DATA];
 	[store log:@"started"];
 	_frame = [[FrameController alloc] initWithStore:store];

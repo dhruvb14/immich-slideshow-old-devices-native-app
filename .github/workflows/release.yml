@@ -1,0 +1,73 @@
+name: Release
+# Publish a release on GitHub's Releases page, with the tag v1.2.3 when the file
+# VERSION says 1.2.3.  This tests and builds both apps and adds them to that release.
+# docs/releasing.md has the steps.
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  ipad:
+    runs-on: macos-15-intel     # the ARM ones (macos-15) are often all taken
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Is the tag the same as in VERSION?
+        run: |
+          [ "$GITHUB_REF_NAME" = "v$(cat VERSION)" ] || { echo "::error::the tag is $GITHUB_REF_NAME, but VERSION says $(cat VERSION): it has to be v$(cat VERSION)"; exit 1; }
+      - run: test/run.sh
+      - run: ./package.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-ipad
+          path: build/*.deb
+          if-no-files-found: error
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Is the tag the same as in VERSION?
+        run: |
+          [ "$GITHUB_REF_NAME" = "v$(cat VERSION)" ] || { echo "::error::the tag is $GITHUB_REF_NAME, but VERSION says $(cat VERSION): it has to be v$(cat VERSION)"; exit 1; }
+      - run: android/test/run.sh
+      - name: Build and sign
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+        run: |
+          [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASS" ] || { echo "::error::no signing key: see docs/releasing.md"; exit 1; }
+          export KEYSTORE=$RUNNER_TEMP/release.jks
+          printf %s "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
+          android/build.sh
+          rm "$KEYSTORE"
+          # an APK with another key could not update the ones already installed
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/[0-9]* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs --min-sdk-version 21 build/android/PhotoFrame.apk | grep -F "$(cat android/release-key.sha256)"
+          mv build/android/PhotoFrame.apk "PhotoFrame-$(cat VERSION).apk"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-android
+          path: '*.apk'
+          if-no-files-found: error
+  attach:
+    needs: [ipad, android]
+    # one of them is enough: GitHub may have no Mac free. "Re-run failed jobs" adds the other.
+    if: always() && (needs.ipad.result == 'success' || needs.android.result == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read           # the files the two jobs built
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: gh run download "$GITHUB_RUN_ID" -p 'release-*' -D files
+      - run: gh release upload "$GITHUB_REF_NAME" files/*/* --clobber
+      - name: Write the changelog, if the release has no text
+        run: |
+          [ -z "$(gh release view "$GITHUB_REF_NAME" --json body -q .body)" ] || exit 0
+          gh api "repos/$GH_REPO/releases/generate-notes" -f tag_name="$GITHUB_REF_NAME" -q .body > notes.md
+          gh release edit "$GITHUB_REF_NAME" --notes-file notes.md

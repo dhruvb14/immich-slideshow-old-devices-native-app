@@ -1,0 +1,5 @@
+#!/bin/sh
+# "remove" keeps settings and photos, "purge" takes them too
+[ "$1" = purge ] && rm -rf /var/mobile/Library/ImmichFrame /var/mobile/Library/Preferences/org.immichframe.app.plist /var/log/immichframe-keeper.log
+[ "$1" = remove ] && { cd /; su mobile -c uicache; }
+exit 0

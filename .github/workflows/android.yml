@@ -1,0 +1,49 @@
+name: Android
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  pull_request:
+    paths-ignore: ['**.md']
+concurrency:             # a newer push replaces the run of the one before
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: android/test/run.sh
+      - run: android/build.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: PhotoFrame-apk
+          path: build/android/PhotoFrame.apk
+  device:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [21, 23, 25, 26, 29, 31, 34, 36]    # Android 5.0, 6, 7.1, 8, 10, 12, 14, 16; as in android/test/versions
+        what: [screens, staying]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: android/build.sh
+      - name: Let the emulator use the processor's virtual machines
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Get Android ${{ matrix.api }}
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "system-images;android-${{ matrix.api }};default;x86_64" > /dev/null
+      - run: android/test/emulator.sh ${{ matrix.api }}
+      - run: android/test/device.sh ${{ matrix.what }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && matrix.what == 'screens'
+        with:
+          name: screens-android-${{ matrix.api }}
+          path: build/android/screens-${{ matrix.api }}

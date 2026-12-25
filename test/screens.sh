@@ -38,25 +38,31 @@ config() {      # config NAME-OF-DEFAULT EXTRA
 	 "show": "$1", "shuffle": 0, "seconds": 3600, "fade": 0, "limitMB": 5000 $2}
 	J
 }
-start() { xcrun simctl terminate "$SIM" org.immichframe.app 2>/dev/null || true; xcrun simctl launch "$SIM" org.immichframe.app >/dev/null; }
+start() {       # and wait until both sources were checked and their photos are here
+	local n=0
+	xcrun simctl terminate "$SIM" org.immichframe.app 2>/dev/null || true; xcrun simctl launch "$SIM" org.immichframe.app >/dev/null
+	for _ in $(seq 600); do
+		sleep 1; n=$(awk '/ started$/ { n = 0 } / listed, / { n++ } END { print n + 0 }' "$D/app.log" 2>/dev/null || echo 0)
+		[ "$n" -lt 2 ] || { sleep 4; return; }
+	done
+	echo "the photos did not arrive" >&2; cat "$D/app.log" >&2; exit 2
+}
 shot() {        # shot PANEL FILE
 	rm -f "$D/snapshot.png"; echo "$1" > "$D/snapshot-request"
 	for _ in $(seq 60); do [ -s "$D/snapshot.png" ] && break; sleep 0.5; done
 	mv "$D/snapshot.png" "$OUT/$2.png" || { echo "no picture of $2" >&2; cat "$D/app.log"; exit 2; }
 }
-files() { find "$D/cache" -name '*.jpg' 2>/dev/null | wc -l; }
 
 config all ''; start
-for _ in $(seq 120); do [ "$(files)" -ge 20 ] && break; sleep 0.5; done
-start; sleep 3
+start
 shot screen photo; shot bar bar; shot settings settings; shot storage storage; shot mix mix; shot albums albums
-SIMCTL_CHILD_LANDSCAPE=1 start; sleep 3
+SIMCTL_CHILD_LANDSCAPE=1 start
 SIMCTL_CHILD_LANDSCAPE=1 shot screen photo-landscape; shot settings settings-landscape
 curl -sf "http://127.0.0.1:$P/set?down=1" >/dev/null
-config A ', "offlineMinutes": 0'; start; sleep 7
+config A ', "offlineMinutes": 0'; start
 shot screen offline
 curl -sf "http://127.0.0.1:$P/set?down=0" >/dev/null
-config A ', "offlineMinutes": 0'; sed -i '' 's/"limitMB": 5000/"limitMB": 0.2/' "$D/config.json"; start; sleep 7
+config A ', "offlineMinutes": 0'; sed -i '' 's/"limitMB": 5000/"limitMB": 0.2/' "$D/config.json"; start
 shot settings streaming
 
 if [ "${1:-}" = update ]; then mkdir -p $WANT; rm -f $WANT/*.png; cp "$OUT"/*.png $WANT/; echo "updated $WANT"; exit; fi

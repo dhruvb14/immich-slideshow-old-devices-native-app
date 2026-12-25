@@ -1,0 +1,11 @@
+Package: org.immichframe.app
+Name: Photo Frame
+Version: VERSION
+Architecture: iphoneos-arm
+Section: Multimedia
+Maintainer: dhruvb14 <https://github.com/dhruvb14/immich-slideshow-old-devices-native-app>
+Homepage: https://github.com/dhruvb14/immich-slideshow-old-devices-native-app
+Depends: firmware (>= 9.0), firmware (<< 10.0), ldid, uikittools
+Description: Photo frame for immich-slideshow-old-devices servers
+ Shows the photos of one or more servers, keeps them on the iPad, and comes back
+ by itself after a crash, a hang or a restart.

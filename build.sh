@@ -11,7 +11,7 @@ T="-target armv7-apple-ios9.0"
 CF="$T -isysroot $SDK -marm -Os -Wall -Wno-incompatible-sysroot -Wno-deprecated-declarations"
 LD="$T -nostdlib -Wl,-undefined,dynamic_lookup -Wl,-w"
 B=build; APP=$B/ImmichFrame.app
-rm -rf $B; mkdir -p $APP
+rm -rf "$APP" "$B"/*.o "$B"/immichframe-keeper "$B"/*.deb; mkdir -p "$APP"
 
 clang $CF -c src/keeper.c -o $B/keeper.o
 clang $LD $B/keeper.o stubs/{libSystem,CoreFoundation}.tbd -o $B/immichframe-keeper 2>/dev/null
@@ -23,5 +23,6 @@ for f in src/*.m; do
 	OBJS="$OBJS $o"
 done
 clang $LD $OBJS stubs/*.tbd -o $APP/ImmichFrame 2>/dev/null
-cp pkg/Info.plist pkg/icon.png pkg/icon@2x.png $APP/
+cp pkg/icon.png pkg/icon@2x.png $APP/
+sed "s/>VERSION</>$(cat VERSION)</" pkg/Info.plist > $APP/Info.plist
 echo "ok: $APP $(stat -f%z $APP/ImmichFrame) bytes"

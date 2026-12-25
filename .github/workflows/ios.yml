@@ -1,37 +1,40 @@
 name: iOS
 on:
   push:
+    branches: [main]
+    paths-ignore: ['**.md']
   pull_request:
+    paths-ignore: ['**.md']
+concurrency:             # a newer push replaces the run of the one before
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
-  test:
-    runs-on: macos-15
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - run: test/run.sh
-  build:
-    runs-on: macos-15
-    timeout-minutes: 10
+  # One job: GitHub has few Macs, and gives up on a job that waits 15 minutes for one.
+  # Each part runs even if the one before failed.
+  ipad:
+    runs-on: macos-15-intel     # the ARM ones (macos-15) are often all taken
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: for f in *.sh test/*.sh; do bash -n "$f"; done
-      - run: ./build.sh
-      - name: Is it for the iPad 2?
-        run: for f in build/ImmichFrame.app/ImmichFrame build/immichframe-keeper; do lipo -archs "$f" | grep -qw armv7; done
+      - run: test/run.sh
+        if: "!cancelled()"
+      - name: Build the package
+        if: "!cancelled()"
+        run: |
+          ./package.sh
+          for f in build/ImmichFrame.app/ImmichFrame build/immichframe-keeper; do lipo -archs "$f" | grep -qw armv7; done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: "!cancelled()"
         with:
-          name: ImmichFrame-unsigned
-          path: build/
-  screens:
-    runs-on: macos-15
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+          name: PhotoFrame-ios9-deb
+          path: build/*.deb
       - run: test/screens.sh
+        if: "!cancelled()"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
+        if: "!cancelled()"
         with:
           name: screens
           path: build/screens
