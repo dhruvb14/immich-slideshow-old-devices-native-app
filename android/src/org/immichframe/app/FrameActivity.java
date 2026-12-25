@@ -180,11 +180,12 @@ public class FrameActivity extends Activity {
         closePanel();
         if (open.equals("bar")) { hideBar(); tapped(); }
         else if (open.equals("albums")) pickAlbum();
-        else if (open.matches("settings|mix|source|storage")) {
+        else if (open.matches("settings|mix|source|storage|staying")) {
             openSettings();
             if (open.equals("mix")) new MixPanel((SettingsPanel) panel, null).show();
             if (open.equals("source")) new SourcePanel((SettingsPanel) panel, null).show();
             if (open.equals("storage")) ((SettingsPanel) panel).toStorage();
+            if (open.equals("staying")) ((SettingsPanel) panel).toEnd();
         }
     }
 

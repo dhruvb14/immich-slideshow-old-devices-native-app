@@ -47,8 +47,33 @@ same() { java android/test/ShotDiff.java "$OUT/$1.png" "$OUT/$2.png" "$OUT/x.png
 # These read all of the output: stopping early is an error to "pipefail".
 pid() { { sh_ ps -A 2>/dev/null; sh_ ps; } | awk "/$PKG/ && !p {p = \$2} END {print p}"; }
 calm() { ok "no crash so far" "! sh_ cat /data/data/$PKG/files/app.log | grep -A3 crashed"; }
-front() { sh_ dumpsys activity activities | grep -E "mFocusedActivity|mResumedActivity|topResumedActivity|ResumedActivity:" | grep $PKG >/dev/null; }
+top() { sh_ dumpsys activity activities | grep -E "mFocusedActivity|mResumedActivity|topResumedActivity|ResumedActivity:"; }
+front() { top | grep "${1:-$PKG}/" >/dev/null; }
 within() { local i; for i in $(seq "$1"); do if front && [ "$(pid)" != "${2:-}" ]; then echo "     ($i s)"; return 0; fi; sleep 1; done; return 1; }
+tap() {         # tap TEXT [switch]: on the last thing that starts with it, or on the switch after it
+	local at
+	for _ in 1 2 3 4 5; do
+		at=$(sh_ "cd /data/local/tmp; rm -f ui.xml; uiautomator dump /data/local/tmp/ui.xml > ui.txt 2>&1; cat ui.xml 2>/dev/null" | python3 -c '
+import re, sys, xml.etree.ElementTree as E
+try: all = list(E.fromstring(sys.stdin.read()).iter("node"))
+except E.ParseError: all = []
+at = [i for i, n in enumerate(all) if re.match(sys.argv[1], n.get("text", ""), re.I)][-1:]
+if at and sys.argv[2:]: at = [i for i in range(at[0], len(all)) if all[i].get("checkable") == "true"][:1]
+if at: a, b, c, d = map(int, re.findall(r"\d+", all[at[0]].get("bounds"))); print((a + c) // 2, (b + d) // 2)' "$@")
+		if [ -n "$at" ]; then sh_ input tap "$at"; sleep 2; return; fi
+		sleep 1
+	done
+	echo "FAIL nothing on the screen says: $1"; bad=1
+	# what it says instead, and what was opened last
+	sh_ "cat /data/local/tmp/ui.txt; grep -o 'text=\"[^\"][^\"]*' /data/local/tmp/ui.xml; logcat -d | grep 'START u0'" | tail -60 || true
+}
+key() { sh_ input keyevent "$1"; sleep 2; }
+pick_home() {   # in the list of Android 10 and newer; before, Home asks, unless it still knows
+	if [ "$API" -ge 29 ]; then tap "Photo Frame"
+	else key 3; if front android; then tap "(Use )?Photo Frame"; tap Always; fi; fi
+	key 3
+}
+be_home() { open --es panel staying; sleep 2; tap "Be the home screen" switch; pick_home; }     # as a person does it
 
 # After a restart adb can hang for ever (Android 8), or lose the emulator from its list
 # (Android 16).  An emulator reports to adb only when it starts, so do that for it.
@@ -96,6 +121,25 @@ if [ "${1:-}" = staying ]; then
 		reboot_
 		ok "a restart: opens" "within 120"
 	fi
+
+	# the other home screens: the device's own, and one more
+	sh_ pm disable $PKG/$PKG.Home >/dev/null; key 3
+	own=$(top | sed -n '1s|.* u0 \([^/ ]*\)/.*|\1|p'); echo "     its own: $own"
+	be_home; ok "switched on and picked: the home screen" front
+	open --es panel staying; sleep 2; tap "Go back to Android"; ok "the button goes back to $own" "front $own"
+	key 3; ok "and Home, too" "front $own"
+	bt=$(ls -d "$SDK"/build-tools/[0-9]* | sort -V | tail -1)
+	"$bt/aapt2" link -o "$OUT/x.zip" -I "$(ls "$SDK"/platforms/android-3[4-9]/android.jar | head -1)" --manifest android/test/launcher.xml
+	"$bt/zipalign" -f 4 "$OUT/x.zip" "$OUT/x.apk"
+	"$bt/apksigner" sign --ks ~/.android/debug.keystore --ks-pass pass:android --min-sdk-version 21 "$OUT/x.apk" 2>/dev/null
+	a install -r "$OUT/x.apk" >/dev/null 2>&1; rm -f "$OUT"/x.*
+	be_home; open --es panel staying; sleep 2; tap "Open another app"; tap "Other Home"; ok "another one, just once" "front org.example.launcher"
+	key 3; ok "and Home is still the frame" front
+	open --es panel staying; sleep 2; tap "Go back to Android"; ok "two others: the button goes to the one used before" "front $own"
+	ok "no other crash" "! sh_ cat /data/data/$PKG/files/app.log | grep crashed: | grep -v 'on purpose'"
+	be_home; sh_ pm clear $PKG >/dev/null
+	open --es panel staying; sleep 2; tap "Go back to Android"; ok "two others, none remembered: Android asks" "front android"
+	key 3; sh_ pm uninstall org.example.launcher >/dev/null
 	exit $bad
 fi
 
@@ -123,6 +167,7 @@ N=1 config 1000 3600 ',"offlineMinutes":0'     # one photo: which one is next de
 server down=1; sh_ am force-stop $PKG; open --ez fixedDates true; shot offline 8
 calm
 server down=0; config 0.4 3600 ''; panel settings streaming; calm
+N=1 config 1000 3600 ''; be_home; panel staying home; calm; sh_ pm disable $PKG/$PKG.Home >/dev/null
 rm -f "$OUT"/x*.png
 
 if [ "${1:-}" = update ]; then

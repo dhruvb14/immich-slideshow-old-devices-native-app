@@ -12,7 +12,7 @@ limits it to those Android versions.
 | Screens look as before | `test/screens.sh`, in a simulator |
 | Android: compiles | `android/build.sh` |
 | Android: screens look as before, taps and swipes work | `android/test/device.sh`, in an emulator |
-| Android: comes back after a crash, a hang, a kill, a restart | `android/test/device.sh staying` |
+| Android: comes back after a crash, a hang, a kill, a restart; back to the other home screen | `android/test/device.sh staying` |
 | Screens on the real device | `./snapshot.sh IPAD_IP [settings\|storage\|albums\|mix]` |
 
 GitHub Actions runs the same for pull requests and on `main`

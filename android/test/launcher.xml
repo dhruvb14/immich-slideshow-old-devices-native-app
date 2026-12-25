@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- another home screen for device.sh staying: an empty black screen, no code of its own -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.example.launcher">
+    <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="29" />
+    <application android:hasCode="false" android:label="Other Home">
+        <activity android:name="android.app.Activity" android:exported="true" android:launchMode="singleTask">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.HOME" /><category android:name="android.intent.category.DEFAULT" /></intent-filter>
+        </activity>
+    </application>
+</manifest>
