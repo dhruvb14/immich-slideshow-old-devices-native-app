@@ -275,3 +275,16 @@ itself does not have to reach the frame.
 **What the broker gets to see:** the names of your albums, mixes and the frame, the app's and the system's
 version, and the numbers above. Never the addresses of your photo servers, not even their names: a source
 that you gave no name is *Album 1* here. Neither the token nor anything about single photos.
+
+## What it costs
+
+Measured on an iPad 2 with iOS 9.3.5, and on a tablet with Android 14 Go:
+
+| | iPad 2 | Android 14 Go |
+|---|---|---|
+| Memory of version 0.0.1, which had neither | 8.3 MB | |
+| with HTTPS on | 8.7 MB, the same after 60 requests | no more after 60 requests |
+| with Home Assistant too | 8.8 MB | |
+| One request | answered in 0.09 to 0.19 s, about 50 ms of CPU | 0.04 to 0.19 s, about 17 ms of CPU |
+
+Without requests HTTPS does nothing at all; Home Assistant sends one ping a minute.
