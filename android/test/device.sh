@@ -36,7 +36,7 @@ open() { sh_ am start -n $PKG/.FrameActivity "$@" >/dev/null; }
 config() {      # config LIMIT-MB SECONDS EXTRA: from nothing, and wait for the photos
 	sh_ pm clear $PKG >/dev/null
 	local u="http://127.0.0.1:$P/frame/?album_id=a1" j
-	j='{"sources":[{"name":"Dogs","url":"'$u'&n=6"},{"name":"Humans","url":"'$u'&n=4"}],"mixes":[{"name":"Everyone","sources":["Dogs","Humans"]}],"shuffle":0,"seconds":'$2',"fade":0,"limitMB":'$1$3'}'
+	j='{"sources":[{"name":"Dogs","url":"'$u'&n='${N:-6}'"},{"name":"Humans","url":"'$u'&n='${N:-4}'"}],"mixes":[{"name":"Everyone","sources":["Dogs","Humans"]}],"shuffle":0,"seconds":'$2',"fade":0,"limitMB":'$1$3'}'
 	open --ez fixedDates true --es config "$(printf %s "$j" | base64 | tr -d '\n')"
 	for _ in $(seq 60); do [ "$(sh_ "grep -c listed /data/data/$PKG/files/app.log 2>/dev/null")" = 2 ] && break; sleep 1; done
 	sleep 1
@@ -99,7 +99,7 @@ for p in settings storage mix source albums; do panel $p $p; done
 sh_ settings put system user_rotation 1 >/dev/null; shot photo-landscape 4
 panel settings settings-landscape
 sh_ settings put system user_rotation 0 >/dev/null; sleep 2
-sh_ input keyevent 3; sleep 2     # leaving saves which photos were shown
+N=1 config 1000 3600 ',"offlineMinutes":0'     # one photo: which one is next depends on the timing
 server down=1; sh_ am force-stop $PKG; open --ez fixedDates true; shot offline 8
 calm
 server down=0; config 0.4 3600 ''; panel settings streaming; calm
