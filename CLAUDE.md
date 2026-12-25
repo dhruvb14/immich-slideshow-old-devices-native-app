@@ -18,7 +18,7 @@ place to find out. This includes the screenshot tests.
   pictures (`update`) without having looked at them.
 - A missing Android image: `sdkmanager "system-images;android-API;default;arm64-v8a"`
   (`x86_64` on an Intel computer). `android/test/versions` lists the ones needed; keep
-  it the same as in `.github/workflows/android.yml`.
+  it the same as in `.github/workflows/tests.yml`.
 
 ## When GitHub has no Mac free
 

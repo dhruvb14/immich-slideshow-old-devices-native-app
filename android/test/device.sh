@@ -19,7 +19,7 @@ bad=0
 ok() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; bad=1; fi; }
 
 mkdir -p "$OUT"; PF=$(mktemp)
-[ "${1:-}" = staying ] || rm -f "$OUT"/*.png
+[ "${1:-}" = staying ] || rm -f "${OUT:?}"/*.png "${OUT:?}/changed.txt"
 python3 test/server.py 1800 > "$PF" 2>/dev/null & SRV=$!
 trap 'kill $SRV 2>/dev/null' EXIT
 for _ in $(seq 50); do [ -s "$PF" ] && break; sleep 0.1; done
@@ -199,8 +199,10 @@ if [ "${1:-}" = update ]; then
 	mkdir -p "$WANT"; cp "$OUT"/*.png "$WANT/"; echo "updated $WANT"; exit; fi
 for f in $( (ls "$OUT"; ls "$WANT" 2>/dev/null) | grep '\.png$' | sort -u); do
 	printf '%-26s ' "$f"
-	if [ ! -f "$WANT/$f" ]; then echo new; bad=1
-	elif [ ! -f "$OUT/$f" ]; then echo missing; bad=1
-	else java android/test/ShotDiff.java "$WANT/$f" "$OUT/$f" "$OUT/${f%.png}.diff.png" || bad=1; fi
+	if [ ! -f "$WANT/$f" ]; then echo new
+	elif [ ! -f "$OUT/$f" ]; then echo missing
+	else java android/test/ShotDiff.java "$WANT/$f" "$OUT/$f" "$OUT/${f%.png}.diff.png" && continue; fi
+	echo "$f" >> "$OUT/changed.txt"
 done
-exit $bad
+[ $bad = 0 ] || exit 1
+[ ! -f "$OUT/changed.txt" ] || exit 3    # only pictures changed
