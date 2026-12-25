@@ -50,16 +50,19 @@ calm() { ok "no crash so far" "! sh_ cat /data/data/$PKG/files/app.log | grep -A
 top() { sh_ dumpsys activity activities | grep -E "mFocusedActivity|mResumedActivity|topResumedActivity|ResumedActivity:"; }
 front() { top | grep "${1:-$PKG}/" >/dev/null; }
 within() { local i; for i in $(seq "$1"); do if front && [ "$(pid)" != "${2:-}" ]; then echo "     ($i s)"; return 0; fi; sleep 1; done; return 1; }
-tap() {         # tap TEXT [switch]: on the last thing that starts with it, or on the switch after it
-	local at
-	for _ in 1 2 3 4 5; do
-		at=$(sh_ "cd /data/local/tmp; rm -f ui.xml; uiautomator dump /data/local/tmp/ui.xml > ui.txt 2>&1; cat ui.xml 2>/dev/null" | python3 -c '
+at() {          # at TEXT [switch]: where the last thing is that starts with it, or the switch after it
+	sh_ "cd /data/local/tmp; rm -f ui.xml; uiautomator dump /data/local/tmp/ui.xml > ui.txt 2>&1; cat ui.xml 2>/dev/null" | python3 -c '
 import re, sys, xml.etree.ElementTree as E
 try: all = list(E.fromstring(sys.stdin.read()).iter("node"))
 except E.ParseError: all = []
 at = [i for i, n in enumerate(all) if re.match(sys.argv[1], n.get("text", ""), re.I)][-1:]
 if at and sys.argv[2:]: at = [i for i in range(at[0], len(all)) if all[i].get("checkable") == "true"][:1]
-if at: a, b, c, d = map(int, re.findall(r"\d+", all[at[0]].get("bounds"))); print((a + c) // 2, (b + d) // 2)' "$@")
+if at: a, b, c, d = map(int, re.findall(r"\d+", all[at[0]].get("bounds"))); print((a + c) // 2, (b + d) // 2)' "$@"
+}
+tap() {         # tap TEXT [switch]
+	local at
+	for _ in 1 2 3 4 5; do
+		at=$(at "$@")
 		if [ -n "$at" ]; then sh_ input tap "$at"; sleep 2; return; fi
 		sleep 1
 	done
@@ -185,6 +188,16 @@ N=1 config 1000 3600 ',"offlineMinutes":0'     # one photo: which one is next de
 server down=1; sh_ am force-stop $PKG; open --ez fixedDates true; shot offline 8
 calm
 server down=0; config 0.4 3600 ''; panel settings streaming; calm
+
+# the list is drawn again while it looks for new photos: not under a finger
+open --es panel storage; sleep 3; now=$(at "Check now") it=$(at Shuffle switch) lost=0
+shuffle() { sh_ "grep -o '\"shuffle\":[^,}]*' /data/data/$PKG/files/config.json"; }
+for i in $(seq 15); do
+	was=$(shuffle); sh_ "input tap $now; sleep 0.$((i % 5 + 1)); input swipe $it $it 80; sleep 0.6"
+	[ "$(shuffle)" != "$was" ] || lost=$((lost + 1))
+done
+ok "quick taps in Settings: none of 15 is lost ($lost)" "[ $lost = 0 ]"; open --es panel none
+
 N=1 config 1000 3600 ''; panel staying staying; be_home; panel staying home
 open --es panel staying; sleep 2; tap "Stay away until"
 open --es panel none; sleep 8           # opened again, it looks for new photos first

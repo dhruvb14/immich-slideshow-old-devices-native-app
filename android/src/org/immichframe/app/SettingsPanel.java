@@ -23,17 +23,20 @@ final class SettingsPanel extends Panel {
         limitSet = f::syncNow;
     }
 
-    /* progress comes in several times a second */
+    /* Progress comes in several times a second.  Drawn as part of a frame, or a finger could
+       come down between the new rows being made and being laid out, and hit none. */
     @Override void refresh() {
         super.refresh();
         scroll.removeCallbacks(build);
         if (child == null)
-            scroll.postDelayed(build, 400);
+            scroll.postOnAnimationDelayed(build, 400);
     }
 
     @Override void rebuild() {
-        if (pressed(scroll))            /* not under a finger that holds + */
-            scroll.postDelayed(build, 400);
+        /* not under a finger: the tap would be lost.  "Pressed" alone is too late, that takes
+           0.1 s, but it lasts until the tap is done */
+        if (touched || pressed(scroll))
+            scroll.postOnAnimationDelayed(build, 400);
         else
             super.rebuild();
     }
