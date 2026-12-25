@@ -117,6 +117,20 @@ crash, within 2 minutes when Android ended it, and 5 minutes after it was left. 
 hang ends after 60 seconds. After 5 crashes in a row, each within a minute of the
 one before, it stops being the home screen, so that the device stays usable.
 
+## Remote control
+
+*Settings > Remote control*, off unless you switch it on. Other devices in the home network
+can then see what the frame shows, page, pause, change the album and the settings, look for
+new photos, restart the app and read its log, over HTTPS with a token:
+[remote-control.md](remote-control.md).
+
+## Home Assistant
+
+*Settings > Home Assistant*, off unless you switch it on. The frame connects to your MQTT broker and
+appears in Home Assistant with its albums to pick from, buttons and a few numbers:
+[remote-control.md](remote-control.md#home-assistant). A broker's self-made certificate can be looked at and
+[trusted](remote-control.md#encryption).
+
 ## Files
 
 **iOS:** in `/var/mobile/Library/ImmichFrame/`
@@ -128,5 +142,7 @@ one before, it stops being the home screen, so that the device stays usable.
 | `seen.json` | per source: photos shown in this round |
 | `cache/<source>/<width>x<height>/<photo>.jpg` | the photos |
 | `app.log` | checks and errors |
+| `remote.json` | the remote control: on or off, its token, key and certificate |
+| `mqtt.json` | Home Assistant: on or off, the broker, its password and the certificate you accepted |
 
 **Android:** the same files in the app's private folder, which Android does not back up.
