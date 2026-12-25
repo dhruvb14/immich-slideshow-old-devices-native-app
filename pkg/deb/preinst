@@ -1,0 +1,6 @@
+#!/bin/sh
+# an older one, from install.sh too: stop it before its files change
+PL=/Library/LaunchDaemons/org.immichframe.keeper.plist
+[ -f $PL ] && launchctl unload $PL 2>/dev/null
+killall ImmichFrame 2>/dev/null
+exit 0

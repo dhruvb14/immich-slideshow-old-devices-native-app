@@ -1,0 +1,59 @@
+name: Release
+# git tag v1.2.3, the same as in the file VERSION, and push the tag: tests, builds
+# and publishes both apps. docs/releasing.md says how to set up the signing key.
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  ipad:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: test "$GITHUB_REF_NAME" = "v$(cat VERSION)"
+      - run: test/run.sh
+      - run: ./package.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-ipad
+          path: build/*.deb
+          if-no-files-found: error
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: test "$GITHUB_REF_NAME" = "v$(cat VERSION)"
+      - run: android/test/run.sh
+      - name: Build and sign
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+        run: |
+          [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASS" ] || { echo "::error::no signing key: see docs/releasing.md"; exit 1; }
+          export KEYSTORE=$RUNNER_TEMP/release.jks
+          printf %s "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
+          android/build.sh
+          rm "$KEYSTORE"
+          # an APK with another key could not update the ones already installed
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/[0-9]* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs --min-sdk-version 21 build/android/PhotoFrame.apk | grep -F "$(cat android/release-key.sha256)"
+          mv build/android/PhotoFrame.apk "PhotoFrame-$(cat VERSION).apk"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-android
+          path: '*.apk'
+          if-no-files-found: error
+  publish:
+    needs: [ipad, android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -p 'release-*' -D files
+      - run: gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag --title "Photo Frame ${GITHUB_REF_NAME#v}" --generate-notes files/*/*

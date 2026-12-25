@@ -1,0 +1,14 @@
+#!/bin/sh
+# The same as install.sh: sign here, which only a jailbroken iPad accepts.
+set -e
+D=/var/mobile/Library/ImmichFrame
+E=/usr/libexec/immichframe-keeper.entitlements
+ldid -S /Applications/ImmichFrame.app/ImmichFrame
+ldid -S$E /usr/libexec/immichframe-keeper
+mkdir -p $D
+chown -R mobile:mobile $D
+cd /
+su mobile -c uicache || true
+launchctl load /Library/LaunchDaemons/org.immichframe.keeper.plist
+sync
+exit 0

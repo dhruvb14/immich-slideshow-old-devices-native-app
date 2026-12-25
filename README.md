@@ -16,7 +16,7 @@ restart. The same app, with the same screens and settings, for two systems:
 | **Works on** | iPad 2 with iOS 9.0 to 9.3.6 | Android 5.0 and newer, also the Go edition, any processor |
 | **Tested on** | iOS 9.3.5 (Wi-Fi model, iPad2,1, A1395); the others should work the same | a tablet with Android 14 Go, and an emulator with Android 5.0 |
 | **Needs** | a [jailbreak](#part-1-jailbreak-the-ipad), once | nothing special, no root |
-| **Install from** | a Mac | a Mac or Linux computer |
+| **Get it** | [download](#download), or build it on a Mac | [download](#download), or build it on a Mac or Linux |
 
 > [!IMPORTANT]
 > **This app needs a running
@@ -38,11 +38,12 @@ restart. The same app, with the same screens and settings, for two systems:
 ## Contents
 
 1. [Requirements](#requirements)
-2. [Get the code and set up your albums](#get-the-code)
+2. [Download](#download) the finished app, **or** [get the code](#get-the-code) and
+   build it yourself
 3. Install it on
    - **iPad:** [part 1, jailbreak](#part-1-jailbreak-the-ipad), once per iPad, then
      [part 2, build and install](#part-2-build-and-install-the-app)
-   - **Android:** [build, install, keep it on screen](#android)
+   - **Android:** [build, install, keep it on screen](#build-it-for-android)
 4. [Using the app](#using-the-app), a walkthrough with pictures
 
 Also: [Troubleshooting](#troubleshooting) · [How it works](#how-it-works) ·
@@ -58,16 +59,62 @@ Also: [Troubleshooting](#troubleshooting) · [How it works](#how-it-works) ·
    you give this app.
 2. **A device from the table above** that can reach that server. Once photos are saved
    it can be away from it.
-3. **A computer** to build and install:
+3. **To build it yourself**, a computer. Not needed for the [download](#download):
    - for an iPad: a Mac with Apple's Command Line Tools (`xcode-select --install`). No
      Xcode, no iOS SDK, no Theos.
    - for Android: a Mac or Linux computer with a JDK (11 or newer) and the Android SDK
      with `platforms;android-34`, its build-tools and platform-tools. No Android
      Studio, no Gradle.
 
+## Download
+
+Finished apps are on the
+**[releases page](https://github.com/dhruvb14/immich-slideshow-old-devices-native-app/releases/latest)**. Add your servers in the app afterwards.
+
+### Android
+
+Download `PhotoFrame-VERSION.apk` on the device and open it. Android asks to allow
+installing from the browser. Then [keep it on screen](#step-3-keep-it-on-screen).
+
+**Updates:** download and open the newer APK; settings and photos stay. Or let
+[Obtainium](https://github.com/ImranR98/Obtainium) do it: add
+`https://github.com/dhruvb14/immich-slideshow-old-devices-native-app` there, and it
+offers each new release.
+
+Changing between the download and an APK you built yourself needs an uninstall first,
+which removes settings and photos: they have different signing keys.
+
+### iPad 2 with iOS 9, jailbroken
+
+[Jailbreak it](#part-1-jailbreak-the-ipad) first. Then download
+`PhotoFrame-VERSION-ios9.deb` to any computer with SSH, and send it to the iPad. It
+asks for the root password, `alpine` unless you changed it:
+
+```bash
+ssh -oHostKeyAlgorithms=+ssh-rsa -oPubkeyAcceptedAlgorithms=+ssh-rsa root@IPAD_IP "cat > /tmp/p.deb && dpkg -i /tmp/p.deb" < PhotoFrame-VERSION-ios9.deb
+```
+
+If it says that `ldid` or `uikittools` is missing, install **Link Identity Editor** or
+**UIKit Tools** in Cydia and run it
+again. **Change the default passwords** if you have not:
+[part 2, step 2](#step-2-let-the-mac-into-the-ipad).
+
+**Updates:** the same with the newer file. **Remove it:** in Cydia, under Installed.
+Settings and photos stay on the iPad then; `uninstall.sh` takes those too.
+
+### A newer iPad or iPhone
+
+**You are on your own here.** The download does not run on it: it is for the iPad 2's
+32-bit processor and needs the jailbreak, to be installed at all and to come back by
+itself. The code is here if you want to build a version without those parts, with
+Xcode and your own signing; that is neither tested nor supported. The easy way: a newer
+device shows the
+[immich-slideshow-old-devices](https://github.com/damarte/immich-slideshow-old-devices)
+page in its browser just fine.
+
 ## Get the code
 
-The same for both systems, on your computer:
+Only to build it yourself. The same for both systems, on your computer:
 
 ```bash
 git clone https://github.com/dhruvb14/immich-slideshow-old-devices-native-app.git
@@ -263,7 +310,7 @@ This takes off the app, its background job, its settings and the photos saved on
 the iPad. Add `keep` after the address to leave settings and photos for a later
 install. The jailbreak, OpenSSH and your server stay as they are.
 
-## Android
+## Build it for Android
 
 Done on your computer, in the folder from [Get the code](#get-the-code). Names of
 menus differ a little between makers.
@@ -307,8 +354,8 @@ android/install.sh
    android/install.sh ADDRESS:PORT
    ```
 
-**Without a cable or adb.** Copy the APK to the device and open it there. Android asks
-to allow installing from that app. Then add your servers in the app.
+**Without a cable or adb.** Copy the APK to the device and open it there, as with the
+[download](#android).
 
 To update later, run `git pull`, `android/build.sh` and install again; settings and
 photos stay. Use the same computer: each signs with a key of its own, and Android
@@ -484,6 +531,9 @@ On the iPad:
     /Library/LaunchDaemons/org.immichframe.keeper.plist
     /var/log/immichframe-keeper.log           restarts and why
     /var/mobile/Library/ImmichFrame/          config.json, state.json, app.log, cache/
+
+**Releases.** A version tag builds and publishes both apps:
+[docs/releasing.md](docs/releasing.md).
 
 **Testing.** GitHub runs the tests, the build and a screenshot comparison on every
 push, against a fake server with made-up photos: [docs/testing.md](docs/testing.md).
