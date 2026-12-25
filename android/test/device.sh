@@ -50,8 +50,17 @@ calm() { ok "no crash so far" "! sh_ cat /data/data/$PKG/files/app.log | grep -A
 front() { sh_ dumpsys activity activities | grep -E "mFocusedActivity|mResumedActivity|topResumedActivity|ResumedActivity:" | grep $PKG >/dev/null; }
 within() { local i; for i in $(seq "$1"); do if front && [ "$(pid)" != "${2:-}" ]; then echo "     ($i s)"; return 0; fi; sleep 1; done; return 1; }
 
-# After a restart adb can hang for ever (Android 8): give up after 10 s and connect anew.
-boot() { perl -e 'alarm 10; exec @ARGV' adb ${SERIAL:+-s $SERIAL} shell cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d "\r" || a reconnect >/dev/null 2>&1 || true; }
+# After a restart adb can hang for ever (Android 8), or lose the emulator from its list
+# (Android 16).  An emulator reports to adb only when it starts, so do that for it.
+boot() {
+	local r=0
+	perl -e 'alarm 10; exec @ARGV' adb -s "$SERIAL" shell cat /proc/sys/kernel/random/boot_id 2>/dev/null < /dev/null | tr -d '\r' || r=$?
+	if [ $r = 142 ]; then a reconnect >/dev/null 2>&1 || true
+	elif [ $r != 0 ] && ! adb devices | grep "^$SERIAL" >/dev/null; then
+		( exec 3<>/dev/tcp/127.0.0.1/5037 && printf '%04xhost:emulator:%s' $((14 + ${#ADBD})) "$ADBD" >&3 ) 2>/dev/null || true
+	fi
+}
+ADBD=$((${SERIAL#emulator-} + 1))
 reboot_() {     # and wait until it is another boot, and done
 	local was now; was=$(boot); a reboot
 	for _ in $(seq 120); do
@@ -59,7 +68,7 @@ reboot_() {     # and wait until it is another boot, and done
 		if [ -n "$now" ] && [ "$now" != "$was" ] && [ "$(sh_ getprop sys.boot_completed 2>/dev/null || true)" = 1 ]; then
 			a root >/dev/null 2>&1 || true; sleep 2; a wait-for-device; return; fi
 	done
-	echo "it did not start again" >&2; exit 2
+	echo "it did not start again" >&2; adb devices >&2; exit 2
 }
 
 if [ "${1:-}" = staying ]; then

@@ -52,6 +52,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      actions: read           # the files the two jobs built
     env:
       GH_TOKEN: ${{ github.token }}
     steps:

@@ -9,8 +9,9 @@ same features. See README.md, docs/features.md and docs/testing.md.
 Android machines are slow, so they confirm what already passed here; they are not the
 place to find out. This includes the screenshot tests.
 
-- Run it on the commit you are about to push. Changed something after it? Run it again.
-  Only text in `*.md` files changed: not needed.
+- Everything passed and you changed something small after it? Run only the parts it can
+  affect, such as `test/all.sh 36` for a fix on one Android version. App code changed:
+  everything again. Only text in `*.md` files changed: nothing.
 - While working, run just the part you need: `test/run.sh`, `test/screens.sh`,
   `android/test/run.sh`, or `test/all.sh 21` for one Android version.
 - Something fails: find out why. Do not skip it, raise a limit, or accept new
