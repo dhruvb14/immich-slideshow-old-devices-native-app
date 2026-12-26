@@ -21,6 +21,17 @@ Nothing to build, no computer and no developer account: both install on the tabl
 > first, and check that the slideshow opens in a browser. That address is what you give
 > this app. It does not talk to Immich directly.
 
+> [!TIP]
+> **Recommended, not required: set `RESTRICT_TO_ENABLED=true` on that server.** Old devices no
+> longer get security updates, so do not trust them with more than they need. Without it, anyone who
+> can open the server can see any other album of yours whose ID they know, and your favorites, by
+> naming it in the address. With it, the server only lists the albums you enabled there. It needs a
+> server newer than 2.4.0, and this app works the same with it.
+>
+> Set `MANAGEMENT_USER` and `MANAGEMENT_PASSWORD`, too, or anyone on your network can switch it off
+> again. It is no login: a photo whose ID is known can still be opened. More in the server's
+> [security notes](https://github.com/damarte/immich-slideshow-old-devices#security-notes).
+
 <details>
 <summary><b>What it can do</b></summary>
 
