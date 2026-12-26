@@ -23,6 +23,10 @@ class Frame(App):
     def get(self): return json.loads(self.do("mqtt"))
     def status(self, s): return until(lambda: self.get()["status"] == s) or print("     it says", self.get()["status"])
     def cpu(self):
+        try:        # Linux: its ps says whole seconds only
+            with open("/proc/%d/stat" % self.p.pid) as f: t = f.read().rsplit(")", 1)[1].split()
+            return (int(t[11]) + int(t[12])) / os.sysconf("SC_CLK_TCK")
+        except FileNotFoundError: pass
         t = subprocess.run(["ps", "-o", "time=", "-p", str(self.p.pid)], capture_output=True, text=True).stdout.strip().replace("-", ":").split(":")
         return sum(float(x) * 60 ** i for i, x in enumerate(reversed(t)))
 
