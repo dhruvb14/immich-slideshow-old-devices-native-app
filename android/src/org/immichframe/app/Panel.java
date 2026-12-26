@@ -9,6 +9,7 @@ import android.os.Bundle;
 import android.util.DisplayMetrics;
 import android.os.Build;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -34,6 +35,7 @@ class Panel extends Dialog {
     private final LinearLayout list;
     final ScrollView scroll;
     private LinearLayout card;
+    boolean touched;            /* a finger is on it */
 
     /** action: the button at the top right; null: Done */
     Panel(FrameActivity f, String title, String action) {
@@ -51,6 +53,13 @@ class Panel extends Dialog {
 
     int dp(float v) { return frame.dp(v); }
     void save() { dismiss(); }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        int a = e.getActionMasked();
+        touched = a != MotionEvent.ACTION_UP && a != MotionEvent.ACTION_CANCEL;
+        return super.dispatchTouchEvent(e);
+    }
+
     void fill() { }
 
     void refresh() {
@@ -197,13 +206,13 @@ class Panel extends Dialog {
         return t;
     }
 
-    void toggle(String name, String detail, boolean on, final Change c, Runnable tap) {
+    TextView toggle(String name, String detail, boolean on, final Change c, Runnable tap) {
         android.widget.Switch s = new android.widget.Switch(getContext());
         s.setChecked(on);
         s.setContentDescription(name);
         s.setPadding(dp(16), dp(6), 0, dp(6));
         s.setOnCheckedChangeListener((v, is) -> c.to(is ? 1 : 0));
-        row(name, detail, s, tap);
+        return row(name, detail, s, tap);
     }
 
     /** minus and plus; holding one goes on, faster with time */

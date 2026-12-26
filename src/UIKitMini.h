@@ -38,6 +38,7 @@ enum { UIInterfaceOrientationMaskAll = 30 };
 @end
 @interface UIFont : NSObject
 + (UIFont *)systemFontOfSize:(CGFloat)s;
++ (nullable UIFont *)fontWithName:(NSString *)n size:(CGFloat)s;
 @end
 @interface UIImage : NSObject
 + (nullable UIImage *)imageWithContentsOfFile:(NSString *)p;
@@ -60,6 +61,8 @@ void UIGraphicsEndImageContext(void);
 @end
 
 @interface UIView : UIResponder
+- (void)layoutIfNeeded;
+- (CGSize)sizeThatFits:(CGSize)s;
 - (instancetype)initWithFrame:(CGRect)f;
 @property CGRect frame; @property CGRect bounds; @property CGPoint center;
 @property CGFloat alpha; @property(getter=isHidden) BOOL hidden; @property BOOL clipsToBounds;
@@ -97,6 +100,7 @@ void UIGraphicsEndImageContext(void);
 @end
 @interface UITextField : UIControl
 @property(copy, nullable) NSString *text, *placeholder;
+@property(getter=isSecureTextEntry) BOOL secureTextEntry;
 @property NSInteger keyboardType, autocorrectionType, autocapitalizationType, clearButtonMode;
 @end
 
@@ -152,6 +156,7 @@ void UIGraphicsEndImageContext(void);
 
 @interface UIDevice : NSObject
 + (UIDevice *)currentDevice;
+@property(readonly) NSString *systemVersion;
 @end
 @interface UIScreen : NSObject
 + (UIScreen *)mainScreen;

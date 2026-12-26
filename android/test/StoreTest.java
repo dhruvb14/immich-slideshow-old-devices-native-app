@@ -56,6 +56,12 @@ public class StoreTest {
     static Calendar at(int h, int m) { Calendar c = Calendar.getInstance(); c.set(Calendar.HOUR_OF_DAY, h); c.set(Calendar.MINUTE, m); return c; }
     static byte[] utf(String s) { return s.getBytes(java.nio.charset.StandardCharsets.UTF_8); }
 
+    static int room(String peers, String peer, Integer... stages) {
+        List<String> p = new ArrayList<>();
+        for (char c : peers.toCharArray()) p.add("" + c);
+        return Remote.makesRoom(p, Arrays.asList(stages), peer);
+    }
+
     public static void main(String[] v) throws Exception {
         port = v[0];
         File dir = new File(v[1]);
@@ -280,6 +286,10 @@ public class StoreTest {
         String mid = s.showing();
         s = open(hand);
         ok(s.showing().equals(mid) && s.mixes.get(0).sources.size() == 2, "the same after a restart");
+        final int R = Remote.READING, W = Remote.WRONG, G = Remote.GOOD;
+        ok(room("", "a") == -1 && room("aaa", "a", G, G, G) == -1 && room("aaaa", "b", G, G, G, G) == -1, "connections: room");
+        ok(room("aaaa", "a", G, R, W, R) == 1 && room("aaaa", "a", G, G, W, G) == -2, "4 for each address: its oldest that has not said who it is goes, or the new one");
+        ok(room("bbbaaaab", "c", G, W, R, W, G, R, G, G) == 2 && room("bbbaaaab", "c", G, W, W, W, G, G, G, G) == 1 && room("bbbbaaaa", "c", G, G, G, G, G, G, G, G) == -2, "8 in all: the same, then one with a wrong token, never one with the right one");
         for (Store o : stores) o.close();
         System.out.println(bad + " failed");
         System.exit(bad > 0 ? 1 : 0);

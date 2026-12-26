@@ -30,6 +30,9 @@ extern NSString *const StoreChanged;   /* posted on the main thread */
 @property BOOL offlineBanner;
 @property double offlineMinutes;        /* without a server before offlineText says so */
 - (void)save;
+- (NSDictionary *)settings;             /* as config.json has them */
+/* Takes over some settings, as in config.json: all of them, or none.  Returns nil, or what is wrong. */
+- (NSString *)change:(NSDictionary *)some;
 - (BOOL)isNightAt:(NSDate *)date;
 - (Source *)addSourceNamed:(NSString *)name url:(NSString *)url;
 - (void)removeSource:(Source *)source;
@@ -69,6 +72,11 @@ extern NSString *const ShowAll;
 @property(readonly) BOOL syncing;
 - (void)syncForSize:(CGSize)size done:(void (^)(BOOL ok))done;
 - (void)log:(NSString *)line;
+
+/* what the remote control tells: no addresses, those are settings */
+- (NSArray *)sourceStates;
+- (NSDictionary *)storageState;
+id iso(double t);                       /* the time in seconds; null for 0 */
 
 + (NSArray<NSString *> *)photoIDsIn:(NSData *)data; /* manifest or page; nil if neither */
 @end
