@@ -123,7 +123,7 @@ final class Store {
         return o.toByteArray();
     }
 
-    private static boolean write(File f, byte[] data) {
+    static boolean write(File f, byte[] data) {
         File t = new File(f.getPath() + ".new");
         try (FileOutputStream o = new FileOutputStream(t)) {
             o.write(data);
@@ -147,10 +147,68 @@ final class Store {
     private static String text(Object o) { return o instanceof String ? (String) o : null; }
     private static int integer(Object o) { return o instanceof Number ? ((Number) o).intValue() : 0; }
 
-    private static double num(Map<String, Object> d, String k, double def, double lo, double hi) {
+    /* Settings that came over the network: what does not fit in one of these refuses all.
+       In a file, the rest still counts. */
+    private Set<String> strict = Collections.emptySet();
+    private String wrong;
+
+    private void wrong(String setting, String why) {
+        if (wrong == null && strict.contains(setting))
+            wrong = setting + ": " + why;
+    }
+
+    private double num(Map<String, Object> d, String k, double def, double lo, double hi) {
         Object n = d.get(k);
         double v = n instanceof Number ? ((Number) n).doubleValue() : n instanceof Boolean ? ((Boolean) n ? 1 : 0) : def;
+        if (d.containsKey(k) && !(n instanceof Number && v >= lo && v <= hi))
+            wrong(k, "has to be a number from " + (long) lo + " to " + (long) hi);
         return Math.max(lo, Math.min(hi, v));
+    }
+
+    private int whole(Map<String, Object> d, String k, double def, double lo, double hi) {
+        double v = num(d, k, def, lo, hi);
+        if (v != Math.rint(v))
+            wrong(k, "has to be a whole number");
+        return (int) v;
+    }
+
+    private boolean flag(String setting, Map<String, Object> d, String k, boolean def) {
+        Object n = d.get(k);
+        double v = n instanceof Number ? ((Number) n).doubleValue() : n instanceof Boolean ? ((Boolean) n ? 1 : 0) : def ? 1 : 0;
+        if (d.containsKey(k) && !(n instanceof Boolean || n instanceof Number && (v == 0 || v == 1)))
+            wrong(setting, (setting.equals(k) ? "" : k + " ") + "has to be true or false");
+        return v > 0;
+    }
+
+    /* the entries of sources or mixes */
+    private List<Map<String, Object>> entries(Map<String, Object> c, String setting, List<String> keys) {
+        List<Map<String, Object>> a = new ArrayList<>();
+        if (c.containsKey(setting) && !(c.get(setting) instanceof List))
+            wrong(setting, "has to be a list");
+        for (Object o : list(c.get(setting))) {
+            if (!(o instanceof Map) || !keys.containsAll(map(o).keySet()))
+                wrong(setting, "each has to be {" + keys.toString().replaceAll("[\\[\\]]", "") + "}");
+            a.add(map(o));
+        }
+        return a;
+    }
+
+    /* a name, or null */
+    private String name(String setting, Map<String, Object> d) {
+        String n = text(d.get("name"));
+        if (d.containsKey("name") && (n == null || !n.matches("[^\\x00-\\x1f\\x7f]{1,200}") || !java.nio.charset.Charset.forName("UTF-8").newEncoder().canEncode(n)))
+            wrong(setting, "a name has to be a text of 1 to 200 characters");
+        return n;
+    }
+
+    /* an id, or null */
+    private String id(String setting, Map<String, Object> d, Set<String> used) {
+        String i = text(d.get("id"));
+        if (d.containsKey("id") && (i == null || !i.matches("[A-Za-z0-9_-]{1,100}") || i.equals(ALL)))
+            wrong(setting, "an id has to be letters, digits, - and _");
+        if (i != null && !used.add(i))
+            wrong(setting, "two have the same id");
+        return i;
     }
 
     private static String fresh() { return UUID.randomUUID().toString(); }
@@ -184,70 +242,124 @@ final class Store {
     }
 
     /** Takes over a config.json, also one written by hand (sources.example.json). */
-    void configure(String json) {
-        Map<String, Object> c = map(Json.parse(json));
+    void configure(String json) { take(map(Json.parse(json))); }
+
+    /** Takes over some settings, as in config.json: all of them, or none.  Returns null, or what is wrong. */
+    String change(Map<String, Object> some) {
+        Map<String, Object> c = settings();
+        Map<String, String> was = new HashMap<>();
+        for (Source s : sources)
+            was.put(s.id, s.url);
+        for (String k : some.keySet())
+            if (!c.containsKey(k))
+                return "there is no setting " + (k.matches("[A-Za-z0-9_-]{1,40}") ? k : "with that name");
+        c.putAll(some);
+        strict = some.keySet();
+        take(c);
+        strict = Collections.emptySet();
+        if (wrong != null)
+            return wrong;
+        for (Source s : sources) {
+            String old = was.get(s.id), url = s.url;
+            if (old != null && !old.equals(url)) {      /* other photos: a cache of its own */
+                s.url = old;
+                move(s, url);
+            }
+        }
+        if (some.containsKey("show"))
+            showNow = null;
+        save();
+        return null;
+    }
+
+    private void take(Map<String, Object> c) {
+        List<Source> hadSources = new ArrayList<>(sources);
+        List<Mix> hadMixes = new ArrayList<>(mixes);
+        String hadDefault = showDefault;
+        Set<String> used = new HashSet<>();
         boolean changed = false;
 
+        wrong = null;
         sources.clear();
         mixes.clear();
-        for (Object o : list(c.get("sources"))) {
-            Map<String, Object> d = map(o);
+        for (Map<String, Object> d : entries(c, "sources", Arrays.asList("id", "name", "url", "enabled"))) {
             Source s = new Source();
             s.url = cleanURL(text(d.get("url")));
-            if (s.url == null)
+            if (s.url == null) {
+                wrong("sources", "each needs a url that begins with https:// or http://");
                 continue;
-            s.name = text(d.get("name"));
+            }
+            s.name = name("sources", d);
             if (s.name == null)
                 s.name = host(s.url);
-            s.id = text(d.get("id"));
+            s.id = id("sources", d, used);
             if (s.id == null || !s.id.matches("[A-Za-z0-9_-]+")) {      /* it becomes a folder */
                 s.id = fresh();
                 changed = true;
             }
-            s.on = num(d, "enabled", 1, 0, 1) != 0;
+            s.on = flag("sources", d, "enabled", true);
             sources.add(s);
         }
-        for (Object o : list(c.get("mixes"))) {
-            Map<String, Object> d = map(o);
+        for (Map<String, Object> d : entries(c, "mixes", Arrays.asList("id", "name", "sources"))) {
             Mix m = new Mix();
-            m.id = text(d.get("id"));
-            m.name = text(d.get("name"));
+            m.id = id("mixes", d, used);
+            m.name = name("mixes", d);
             if (m.name == null)
                 m.name = "Mix";
             for (Object i : list(d.get("sources"))) {
                 Source s = sourceFor(text(i));
-                if (s != null && !m.sources.contains(s.id))
+                if (s == null)
+                    wrong("mixes", "one names a source that is not there");
+                else if (!m.sources.contains(s.id))
                     m.sources.add(s.id);
             }
             if (m.id == null || m.id.isEmpty()) {
                 m.id = fresh();
                 changed = true;
             }
-            if (!m.sources.isEmpty())
+            if (m.sources.isEmpty())
+                wrong("mixes", "each needs at least one source");
+            else
                 mixes.add(m);
         }
         showDefault = text(c.get("show"));
-        if (showDefault == null)
+        if (showDefault == null) {
+            if (c.containsKey("show"))
+                wrong("show", "has to be the id or name of an album or mix, or all");
             showDefault = ALL;
+        }
         if (!showDefault.equals(ALL) && source(showDefault) == null && mix(showDefault) == null) {
             Source s = sourceFor(showDefault);
             String named = s == null ? null : s.id;
             for (Mix m : mixes)
                 if (named == null && m.name.equals(showDefault))
                     named = m.id;
+            if (named == null)
+                wrong("show", "there is no such album or mix");
             showDefault = named == null ? ALL : named;
             changed = true;
         }
-        seconds = num(c, "seconds", 10, 3, 3600);
-        fade = num(c, "fade", 1, 0, 5);
-        syncMinutes = (int) num(c, "syncMinutes", 15, 5, 1440);
-        limitMB = num(c, "limitMB", 0, 0, 1e7);
-        offlineBanner = num(c, "offlineBanner", 1, 0, 1) != 0;
-        offlineMinutes = num(c, "offlineMinutes", 15, 0, 1440);
-        shuffle = num(c, "shuffle", 1, 0, 1) != 0;
-        night = num(c, "night", 0, 0, 1) != 0;
-        nightStart = (int) num(c, "nightStart", 22 * 60, 0, 1439);
-        nightEnd = (int) num(c, "nightEnd", 7 * 60, 0, 1439);
+        double sec = num(c, "seconds", 10, 3, 3600), cross = num(c, "fade", 1, 0, 5), limit = num(c, "limitMB", 0, 0, 1e7), off = num(c, "offlineMinutes", 15, 0, 1440);
+        int every = whole(c, "syncMinutes", 15, 5, 1440), from = whole(c, "nightStart", 22 * 60, 0, 1439), to = whole(c, "nightEnd", 7 * 60, 0, 1439);
+        boolean banner = flag("offlineBanner", c, "offlineBanner", true), mixed = flag("shuffle", c, "shuffle", true), dark = flag("night", c, "night", false);
+        if (wrong != null) {            /* as if nothing had come */
+            sources.clear();
+            sources.addAll(hadSources);
+            mixes.clear();
+            mixes.addAll(hadMixes);
+            showDefault = hadDefault;
+            return;
+        }
+        seconds = sec;
+        fade = cross;
+        syncMinutes = every;
+        limitMB = limit;
+        offlineBanner = banner;
+        offlineMinutes = off;
+        shuffle = mixed;
+        night = dark;
+        nightStart = from;
+        nightEnd = to;
         updateLive();
         if (changed)
             save();
@@ -263,8 +375,8 @@ final class Store {
 
     private boolean isLive(String id) { synchronized (state) { return live.contains(id); } }
 
-    void save() {
-        updateLive();
+    /** as config.json has them */
+    Map<String, Object> settings() {
         List<Object> a = new ArrayList<>(), b = new ArrayList<>();
         for (Source s : sources) {
             Map<String, Object> d = new LinkedHashMap<>();
@@ -278,7 +390,7 @@ final class Store {
             Map<String, Object> d = new LinkedHashMap<>();
             d.put("id", m.id);
             d.put("name", m.name);
-            d.put("sources", m.sources);
+            d.put("sources", new ArrayList<>(m.sources));
             b.add(d);
         }
         Map<String, Object> c = new LinkedHashMap<>();
@@ -295,7 +407,12 @@ final class Store {
         c.put("limitMB", limitMB);
         c.put("offlineBanner", offlineBanner);
         c.put("offlineMinutes", offlineMinutes);
-        write("config.json", c);
+        return c;
+    }
+
+    void save() {
+        updateLive();
+        write("config.json", settings());
     }
 
     boolean isNight(Calendar c) {
@@ -646,6 +763,53 @@ final class Store {
         return r + " \u00b7 not checked yet";
     }
 
+    /** for the remote control, whose key takes a while */
+    void tell() { if (listener != null) listener.run(); }
+
+    /** the time in seconds, for the remote control; null for 0 */
+    static String iso(double t) {
+        if (t <= 0)
+            return null;
+        SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US);
+        f.setTimeZone(TimeZone.getTimeZone("UTC"));
+        return f.format(new Date((long) (t * 1000)));
+    }
+
+    /** what the remote control tells: no addresses, those are settings */
+    List<Object> sourceStates() {
+        List<Object> a = new ArrayList<>();
+        for (Source s : sources) {
+            Map<String, Object> d = new LinkedHashMap<>();
+            int photos = 0;
+            for (String n : sizesOf(s.id))
+                photos = Math.max(photos, count(s.id, n));
+            d.put("id", s.id);
+            d.put("name", s.name);
+            d.put("enabled", s.on);
+            d.put("photos", photos);
+            synchronized (state) {
+                Map<String, Object> st = map(state.get(s.id));
+                d.put("listed", st.get("listed"));
+                d.put("checked", iso(st.get("lastOK") instanceof Number ? ((Number) st.get("lastOK")).doubleValue() : 0));
+                d.put("error", st.get("error"));
+                d.put("offline", down.containsKey(s.id));
+            }
+            a.add(d);
+        }
+        return a;
+    }
+
+    Map<String, Object> storageState() {
+        Map<String, Object> d = new LinkedHashMap<>();
+        boolean streaming = streaming();
+        synchronized (state) {          /* bytes; null: not measured yet */
+            d.put("used", room > 0 ? (Object) Math.rint(used) : null);
+            d.put("limit", room > 0 ? (Object) Math.rint(room) : null);
+        }
+        d.put("streaming", streaming);
+        return d;
+    }
+
     /* ---- storage ---- */
 
     private static String bytes(double b) {
@@ -665,7 +829,8 @@ final class Store {
 
     String storageText() {
         synchronized (state) {
-            return room > 0 ? bytes(used) + " used of " + bytes(room) : "Not measured yet";
+            /* while streaming it depends on which photos are here just now */
+            return room > 0 ? bytes(fixedDates && streaming() ? 0 : used) + " used of " + bytes(room) : "Not measured yet";
         }
     }
 

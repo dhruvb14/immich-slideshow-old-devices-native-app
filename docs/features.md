@@ -140,6 +140,20 @@ screen. Bringing the frame back switches *Be the home screen* on again, and Andr
 ask which one to use. Android 10 and newer offer only the second choice, and only as the
 home screen: they would not let the frame open after the 30 minutes.
 
+## Remote control
+
+*Settings > Remote control*, off unless you switch it on. Other devices in the home network
+can then see what the frame shows, page, pause, change the album and the settings, look for
+new photos, restart the app and read its log, over HTTPS with a token:
+[remote-control.md](remote-control.md).
+
+## Home Assistant
+
+*Settings > Home Assistant*, off unless you switch it on. The frame connects to your MQTT broker and
+appears in Home Assistant with its albums to pick from, buttons and a few numbers:
+[remote-control.md](remote-control.md#home-assistant). A broker's self-made certificate can be looked at and
+[trusted](remote-control.md#encryption).
+
 ## Files
 
 **iOS:** in `/var/mobile/Library/ImmichFrame/`
@@ -152,5 +166,7 @@ home screen: they would not let the frame open after the 30 minutes.
 | `cache/<source>/<width>x<height>/<photo>.jpg` | the photos |
 | `app.log` | checks and errors |
 | `pause-until` | while staying away: the time it ends (seconds since 1970), or `until switched back on` |
+| `remote.json` | the remote control: on or off, its token, key and certificate |
+| `mqtt.json` | Home Assistant: on or off, the broker, its password and the certificate you accepted |
 
 **Android:** the same files, but `pause-until`, in the app's private folder, which Android does not back up.

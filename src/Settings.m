@@ -1,11 +1,12 @@
 #import "Settings.h"
 #include "keeper.h"
+#import "Cert.h"
 
 #define PAUSE_FILE @"/pause-until"
 
-enum { SOURCES, SHOW, STORAGE, SLIDESHOW, SYNC, NIGHT, LEAVE, SECTIONS };
+enum { SOURCES, SHOW, STORAGE, SLIDESHOW, SYNC, NIGHT, LEAVE, HOME, REMOTE, SECTIONS };
 /* control tags; a source's switch is SOURCE_TAG + its row */
-enum { T_SECONDS = 1, T_FADE, T_SHUFFLE, T_SYNC, T_NIGHT, T_FROM, T_TO, T_LIMIT, T_OFFLINE, SOURCE_TAG = 1000 };
+enum { T_SECONDS = 1, T_FADE, T_SHUFFLE, T_SYNC, T_NIGHT, T_FROM, T_TO, T_LIMIT, T_OFFLINE, T_REMOTE, T_HOME, SOURCE_TAG = 1000 };
 
 /* Name and sources of one mix */
 @interface MixController : UITableViewController
@@ -99,9 +100,225 @@ enum { T_SECONDS = 1, T_FADE, T_SHUFFLE, T_SYNC, T_NIGHT, T_FROM, T_TO, T_LIMIT,
 }
 @end
 
+/* The broker's certificate, to look at before trusting it.  What is accepted is the one
+   shown here, whatever the broker shows meanwhile. */
+@interface CertificateController : UITableViewController
+- (instancetype)initWithMqtt:(Mqtt *)mqtt settings:(NSDictionary *)all;
+@end
+@implementation CertificateController {
+	Mqtt *_mqtt;
+	NSDictionary *_all, *_c;        /* _c: nil when only its fingerprint is known */
+	NSArray<NSArray *> *_rows;
+}
+- (instancetype)initWithMqtt:(Mqtt *)mqtt settings:(NSDictionary *)all
+{
+	if ((self = [super initWithStyle:UITableViewStyleGrouped])) {
+		_mqtt = mqtt;
+		_all = all;
+		_c = all[@"certificate"] == [NSNull null] ? nil : all[@"certificate"];
+		_rows = @[];
+		if (_c && _c[@"subject"] != [NSNull null]) {
+			NSString *names = [_c[@"names"] componentsJoinedByString:@"\n"];
+			int more = [_c[@"more"] intValue];
+			_rows = @[@[[_c[@"subject"] length] ? _c[@"subject"] : @"Nobody", @"Issued to"], @[[_c[@"issuer"] length] ? _c[@"issuer"] : @"Nobody", @"Issued by"],
+				  @[[names.length ? names : @"No address given" stringByAppendingString:more ? [NSString stringWithFormat:@"\nand %d more", more] : @""], @"Is for"],
+				  @[certificateDay(_c[@"from"]), @"Valid from"], @[certificateDay(_c[@"until"]), @"Valid until"]];
+		}
+	}
+	return self;
+}
+- (void)viewDidLoad
+{
+	[super viewDidLoad];
+	self.title = @"Certificate";
+}
+- (NSString *)print { return _c ? _c[@"fingerprint"] : _all[@"accepted"]; }
+- (BOOL)accepted { return !_c || [_c[@"trusted"] isEqual:@"accepted"]; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return certificateRefused(_all) || self.accepted ? 3 : 2; }
+- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return s ? 1 : _rows.count; }
+- (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s { return s == 0 ? certificateState(_all) : s == 1 ? @"SHA-256 fingerprint" : nil; }
+- (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s
+{
+	if (s == 0)
+		return _c ? certificateFlaw(_c, [NSDate date].timeIntervalSince1970) : nil;
+	if (!certificateRefused(_all))
+		return nil;
+	return s == 1 ? @"Whoever pretends to be your broker has another fingerprint. Compare it with the one on the broker, and only then trust it below."
+		: @"Only exactly this one is trusted, also when it has expired or is for another address.";
+}
+- (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)p
+{
+	UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:p.section ? 0 : UITableViewCellStyleSubtitle reuseIdentifier:nil];
+	c.textLabel.numberOfLines = 0;
+	if (p.section < 2)
+		c.selectionStyle = UITableViewCellSelectionStyleNone;
+	if (p.section == 0) {
+		c.textLabel.text = _rows[p.row][0];
+		c.detailTextLabel.text = _rows[p.row][1];
+		c.detailTextLabel.textColor = [UIColor grayColor];
+	} else if (p.section == 1) {
+		c.textLabel.text = fingerprint(self.print);
+		c.textLabel.font = [UIFont fontWithName:@"Menlo" size:14];
+	} else {
+		c.textLabel.text = self.accepted ? @"Stop trusting it" : @"Trust this certificate";
+		c.textLabel.textColor = self.accepted ? [UIColor redColor] : [UIColor colorWithRed:0 green:0.48 blue:1 alpha:1];
+	}
+	return c;
+}
+/* iOS 9 does not measure these cells by itself */
+- (CGFloat)tableView:(UITableView *)t heightForRowAtIndexPath:(NSIndexPath *)p
+{
+	UILabel *l = [self tableView:t cellForRowAtIndexPath:p].textLabel;
+	return MAX(44, ceil([l sizeThatFits:CGSizeMake(((UIView *)t).bounds.size.width - 48, 10000)].height) + (p.section ? 20 : 30));
+}
+- (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)p
+{
+	[t deselectRowAtIndexPath:p animated:YES];
+	if (p.section < 2)
+		return;
+	[_mqtt change:@{@"accepted": self.accepted ? [NSNull null] : self.print} byNetwork:NO];
+	[self.navigationController popViewControllerAnimated:YES];
+}
+@end
+
+/* The broker for Home Assistant, and what the frame is called there */
+@interface BrokerController : UITableViewController
+- (instancetype)initWithMqtt:(Mqtt *)mqtt on:(BOOL)on;
+@end
+@implementation BrokerController {
+	Mqtt *_mqtt;
+	NSArray<UITextField *> *_fields;
+	UISwitch *_tls;
+	BOOL _on;               /* switch it on once there is one */
+	NSString *_state;       /* of the certificate */
+}
+static NSString *const brokerKeys[] = {@"host", @"port", @"user", @"password", @"name", @"prefix"};
+- (NSDictionary *)now
+{
+#ifdef SCREENS                          /* the same in every picture */
+	return @{@"host": @"192.0.2.20", @"port": @8883, @"user": @"frame", @"passwordSet": @YES, @"name": @"Photo Frame", @"prefix": @"homeassistant", @"tls": @YES, @"accepted": [NSNull null],
+		 @"certificate": @{@"subject": @"Mosquitto, Example", @"issuer": @"Mosquitto, Example", @"own": @YES, @"names": @[@"192.0.2.20", @"broker.example"], @"more": @0,
+				   @"from": @"2020-01-01T12:00:00Z", @"until": @"2049-12-31T12:00:00Z", @"forHost": @YES, @"trusted": [NSNull null],
+				   @"fingerprint": @"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}};
+#endif
+	return _mqtt.settings;
+}
+- (instancetype)initWithMqtt:(Mqtt *)mqtt on:(BOOL)on
+{
+	if ((self = [super initWithStyle:UITableViewStyleGrouped])) {
+		_mqtt = mqtt;
+		NSDictionary *c = self.now;
+		NSArray *hints = @[@"For example 192.0.2.20", @"1883", @"None", [c[@"passwordSet"] boolValue] ? @"Kept. Type to change it" : @"None", @"Photo Frame", @"homeassistant"];
+		NSMutableArray *all = [NSMutableArray new];
+		_on = on;
+		for (int i = 0; i < 6; i++) {
+			UITextField *f = [[UITextField alloc] initWithFrame:CGRectMake(20, 0, 480, 44)];
+			f.placeholder = hints[i];
+			f.text = i == 3 ? @"" : [NSString stringWithFormat:@"%@", c[brokerKeys[i]]];
+			f.clearButtonMode = 1;
+			f.autocorrectionType = 1;                               /* no */
+			f.autocapitalizationType = i == 4 ? 1 : 0;              /* words, none */
+			f.keyboardType = i == 0 ? UIKeyboardTypeURL : i == 1 ? 4 /* digits */ : 0;
+			f.secureTextEntry = i == 3;
+			[all addObject:f];
+		}
+		_fields = all;
+		_tls = [[UISwitch alloc] initWithFrame:CGRectZero];
+		_tls.on = [c[@"tls"] boolValue];
+	}
+	return self;
+}
+- (void)viewDidLoad
+{
+	[super viewDidLoad];
+	self.title = @"Home Assistant";
+	((UINavigationItem *)self.navigationItem).rightBarButtonItem =
+		[[UIBarButtonItem alloc] initWithBarButtonSystemItem:3 /* save */ target:self action:@selector(store)];
+	_state = certificateState(self.now);
+	[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refresh) name:StoreChanged object:nil];
+}
+- (void)dealloc { [[NSNotificationCenter defaultCenter] removeObserver:self]; }
+/* the certificate comes while this is open */
+- (void)refresh
+{
+	NSString *s = certificateState(self.now);
+	if (s == _state || [s isEqual:_state])
+		return;
+	_state = s;
+	[self.tableView reloadData];
+}
+- (void)viewWillAppear:(BOOL)a { [super viewWillAppear:a]; [self refresh]; }
+- (void)certificate
+{
+	[self.navigationController pushViewController:[[CertificateController alloc] initWithMqtt:_mqtt settings:self.now] animated:YES];
+}
+- (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)p
+{
+	[t deselectRowAtIndexPath:p animated:YES];
+	if (p.row == 2 && _state)
+		[self certificate];
+}
+- (void)store
+{
+	NSMutableDictionary *d = [@{@"tls": _tls.on ? @YES : @NO} mutableCopy];
+	for (int i = 0; i < 6; i++) {
+		NSString *t = _fields[i].text ?: @"";
+		if (i != 3)
+			t = [t stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+		if (i == 1)
+			d[@"port"] = @(t.length ? t.intValue : 1883);
+		else if (i != 3 || t.length)            /* an empty password: as it is */
+			d[brokerKeys[i]] = t;
+	}
+	if (_on)
+		d[@"on"] = @YES;
+	NSString *wrong = [_mqtt change:d byNetwork:NO];
+	if (!wrong) {
+		[self.navigationController popViewControllerAnimated:YES];
+		return;
+	}
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:@"That does not look right" message:wrong preferredStyle:UIAlertControllerStyleAlert];
+	[a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+	[self presentViewController:a animated:YES completion:nil];
+}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return 6; }
+- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return s != 1 ? 1 : _state ? 3 : 2; }
+- (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s
+{
+	return @[@"MQTT broker", @"Port", @"User name", @"Password", @"Name of this frame", @"Discovery prefix"][s];
+}
+- (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s
+{
+	return s == 1 ? @"Without encryption, whoever can listen in your network can read the password. With it, often on port 8883, this device has to trust the broker's certificate, or you accept it here once the broker has shown it."
+		: s == 5 ? @"Leave it as it is, unless you changed it in Home Assistant." : nil;
+}
+- (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)p
+{
+	UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:p.row == 2 ? UITableViewCellStyleSubtitle : 0 reuseIdentifier:nil];
+	if (p.row == 2) {
+		c.textLabel.text = @"Certificate\u2026";
+		c.detailTextLabel.text = _state;
+		c.detailTextLabel.textColor = [UIColor grayColor];
+		c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+		if (certificateRefused(self.now))
+			c.textLabel.textColor = [UIColor redColor];
+		return c;
+	}
+	c.selectionStyle = UITableViewCellSelectionStyleNone;
+	if (p.row) {
+		c.textLabel.text = @"Encrypted (TLS)";
+		c.accessoryView = _tls;
+	} else {
+		[c.contentView addSubview:_fields[p.section]];
+	}
+	return c;
+}
+@end
+
 @implementation SettingsController {
 	Store *_store;
 	NSMutableDictionary<NSNumber *, UILabel *> *_values;
+	BOOL _sure;             /* about a new token */
 }
 
 - (instancetype)initWithStore:(Store *)store
@@ -129,9 +346,24 @@ enum { T_SECONDS = 1, T_FADE, T_SHUFFLE, T_SYNC, T_NIGHT, T_FROM, T_TO, T_LIMIT,
 {
 	[self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:STORAGE] atScrollPosition:1 animated:NO];
 }
-- (void)showStaying
+- (void)showStaying { [self show:LEAVE]; }
+- (void)showRemote { [self show:REMOTE]; }
+- (void)show:(NSInteger)section
 {
-	[self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:LEAVE] atScrollPosition:1 animated:NO];
+	for (int i = 0; i < 2; i++) {   /* the first time it only guesses how high the rows are */
+		[self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:section] atScrollPosition:1 animated:NO];
+		[self.tableView layoutIfNeeded];
+	}
+}
+- (void)editBroker { [self editBroker:NO]; }
+- (void)showCertificate         /* for a picture */
+{
+	[self editBroker:NO];
+	[(BrokerController *)self.navigationController.viewControllers.lastObject performSelector:@selector(certificate) withObject:nil afterDelay:1];
+}
+- (void)editBroker:(BOOL)on
+{
+	[self.navigationController pushViewController:[[BrokerController alloc] initWithMqtt:_mqtt on:on] animated:YES];
 }
 - (void)editMix:(Mix *)mix
 {
@@ -197,7 +429,17 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 		_store.offlineBanner = s.on;
 	else if (s.tag == T_NIGHT)
 		_store.night = s.on;
-	else if (row >= 0 && row < (NSInteger)_store.sources.count) {
+	else if (s.tag == T_REMOTE) {
+		_remote.on = s.on;
+		_sure = NO;
+		[self performSelector:@selector(refresh) withObject:nil afterDelay:0.4];
+		return;
+	} else if (s.tag == T_HOME) {
+		if ([_mqtt change:@{@"on": s.on ? @YES : @NO} byNetwork:NO])    /* no broker yet */
+			[self editBroker:YES];
+		[self performSelector:@selector(refresh) withObject:nil afterDelay:0.4];
+		return;
+	} else if (row >= 0 && row < (NSInteger)_store.sources.count) {
 		_store.sources[row].enabled = s.on;
 		if (s.on && self.syncNow)
 			self.syncNow();
@@ -248,6 +490,7 @@ static double pausedUntil(Store *store)
 	return paused_until(s.UTF8String ?: "", [NSDate date].timeIntervalSince1970);
 }
 
++ (BOOL)away:(Store *)store { return pausedUntil(store) != 0; }
 + (BOOL)awayForGood:(Store *)store { return pausedUntil(store) < 0; }
 
 #pragma mark table
@@ -263,6 +506,8 @@ static double pausedUntil(Store *store)
 	case SLIDESHOW: return 3;
 	case SYNC:      return 3;
 	case NIGHT:     return 3;
+	case HOME:      return 2;
+	case REMOTE:    return _remote.on ? 5 : 1;
 	default:        return pausedUntil(_store) ? 1 : 2;
 	}
 }
@@ -276,6 +521,8 @@ static double pausedUntil(Store *store)
 	case SLIDESHOW: return @"Slideshow";
 	case SYNC:      return @"New photos";
 	case NIGHT:     return @"Dark at night";
+	case HOME:      return @"Home Assistant";
+	case REMOTE:    return @"Remote control";
 	default:        return @"Use this iPad for something else";
 	}
 }
@@ -290,6 +537,10 @@ static double pausedUntil(Store *store)
 		return _store.streamingText ?: @"Automatic uses the free space but leaves 2 GB. Albums that do not fit are streamed ahead: a part of each is kept here and replaced as it is shown.";
 	if (s == SYNC)
 		return @"After 15 minutes without a server, a red line at the top says so. Turn it off to use the frame where the server is never available; photos on this iPad keep playing.";
+	if (s == HOME)
+		return @"Shows this frame in Home Assistant through an MQTT broker, with the albums to pick from and buttons to page, pause and check for new photos.";
+	if (s == REMOTE)
+		return @"Lets a computer in your home network that has the token control this frame and change its settings. Encrypted with a key made on this device, so programs have to be told to accept that key. For the home network only: never open it to the internet.";
 	if (s == LEAVE)
 		return pausedUntil(_store) < 0 ? @"The app still opens from its icon. That does not switch this off."
 			: @"Otherwise the photo frame comes back 5 minutes after you press Home.";
@@ -339,6 +590,28 @@ static double pausedUntil(Store *store)
 		if (r == 1)
 			return [self cell:@"From" step:T_FROM value:_store.nightStart from:0 to:1410 by:30];
 		return [self cell:@"Until" step:T_TO value:_store.nightEnd from:0 to:1410 by:30];
+	case HOME: {
+		NSString *host = _mqtt.settings[@"host"];
+		if (r == 0)
+			return [self cell:@"Show in Home Assistant" detail:_mqtt.status toggle:T_HOME on:_mqtt.on];
+		return [self cell:@"Broker and name\u2026" detail:!host.length ? nil : certificateRefused(_mqtt.settings) ? [host stringByAppendingString:@" \u00b7 look at its certificate"] : host toggle:0 on:NO];
+	}
+	case REMOTE: {
+		NSString *ip = [Remote address], *token = _remote.token, *pin = _remote.pin ?: @"\u2026", *address = ip ? [NSString stringWithFormat:@"https://%@:%d", ip, REMOTE_PORT] : @"No network";
+#ifdef SCREENS                          /* the same in every picture */
+		address = @"https://192.0.2.10:8181";
+		token = @"fake-fake-fake-fake-fake-fake-fake";
+		pin = @"sha256//ZmFrZS1mYWtlLWZha2UtZmFrZS1mYWtlLWZha2UtZmE=";
+#endif
+		if (r == 0)
+			return [self cell:@"Control over the network" detail:_remote.problem toggle:T_REMOTE on:_remote.on];
+		if (r == 4)
+			return [self cell:_sure ? @"Tap again: the old token stops working" : @"New token\u2026" detail:nil toggle:0 on:NO];
+		UITableViewCell *c = [self cell:r == 1 ? address : r == 2 ? token : pin detail:r == 1 ? @"Address" : r == 2 ? @"Token" : @"Key of this device, for clients to check" toggle:0 on:NO];
+		c.textLabel.font = [UIFont fontWithName:@"Menlo" size:14];
+		c.selectionStyle = UITableViewCellSelectionStyleNone;
+		return c;
+	}
 	default: {
 		time_t until = pausedUntil(_store);
 		char when[16];
@@ -381,6 +654,13 @@ static double pausedUntil(Store *store)
 	} else if (p.section == SYNC && p.row == 1) {
 		if (self.syncNow)
 			self.syncNow();
+		[self refresh];
+	} else if (p.section == HOME && p.row == 1) {
+		[self editBroker:NO];
+	} else if (p.section == REMOTE && p.row == 4) {
+		if (_sure)
+			[_remote renew];
+		_sure = !_sure;
 		[self refresh];
 	} else if (p.section == LEAVE) {
 		NSString *f = [_store.folder stringByAppendingString:PAUSE_FILE];

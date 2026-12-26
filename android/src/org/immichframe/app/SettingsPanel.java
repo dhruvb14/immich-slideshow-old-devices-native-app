@@ -5,6 +5,7 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.Typeface;
 import android.provider.Settings;
 import android.widget.TextView;
 import java.text.SimpleDateFormat;
@@ -15,7 +16,8 @@ import java.util.Locale;
 
 /** As src/Settings.m does for iOS. */
 final class SettingsPanel extends Panel {
-    private TextView storageRow;
+    private TextView storageRow, remoteRow, stayingRow;
+    private boolean sure;                       /* about a new token */
     private final Runnable limitSet, build = this::rebuild;
 
     SettingsPanel(FrameActivity f) {
@@ -51,15 +53,61 @@ final class SettingsPanel extends Panel {
         return false;
     }
 
-    void toEnd() { scroll.postDelayed(() -> scroll.scrollTo(0, 1 << 20), 600); }
+    void toStorage() { scrollTo(() -> storageRow); }
+    void toRemote() { scrollTo(() -> remoteRow); }
+    void toStaying() { scrollTo(() -> stayingRow); }
 
-    void toStorage() {
+    private interface Row { TextView get(); }       /* as it is by then */
+    private void scrollTo(Row r) {
         scroll.postDelayed(() -> {
             int[] row = new int[2], top = new int[2];
-            storageRow.getLocationInWindow(row);
+            r.get().getLocationInWindow(row);
             scroll.getLocationInWindow(top);
             scroll.scrollBy(0, row[1] - top[1] - dp(48));
         }, 600);
+    }
+
+    /* to be read off the screen */
+    private void code(String s, String what) {
+        TextView t = row(s, what, null, null);
+        t.setTypeface(Typeface.MONOSPACE);
+        t.setTextSize(14);
+    }
+
+    private void homeAssistant() {
+        final Mqtt m = frame.app().mqtt;
+        String host = (String) m.settings().get("host");
+        section("Home Assistant");
+        toggle("Show in Home Assistant", m.status(), m.on(), v -> {
+            if (m.change(Collections.<String, Object>singletonMap("on", v != 0), false) != null)
+                new BrokerPanel(this, true).show();             /* no broker yet */
+            refresh();
+        }, null);
+        row("Broker and name\u2026", host.isEmpty() ? null : Cert.refused(m.settings()) ? host + " \u00b7 look at its certificate" : host, null, () -> new BrokerPanel(this, false).show());
+        footer("Shows this frame in Home Assistant through an MQTT broker, with the albums to pick from and buttons to page, pause and check for new photos.");
+    }
+
+    private void remote() {
+        final Remote r = frame.app().remote;
+        section("Remote control");
+        remoteRow = toggle("Control over the network", r.problem(), r.on(), v -> {
+            r.set(v != 0);
+            sure = false;
+            refresh();
+        }, null);
+        if (r.on()) {
+            String ip = Remote.address();
+            code(Store.fixedDates ? "https://192.0.2.10:8181" : ip == null ? "No network" : "https://" + ip + ":" + Remote.PORT, "Address");
+            code(Store.fixedDates ? "fake-fake-fake-fake-fake-fake-fake" : r.token(), "Token");
+            code(Store.fixedDates ? "sha256//ZmFrZS1mYWtlLWZha2UtZmFrZS1mYWtlLWZha2UtZmE=" : r.pin() == null ? "\u2026" : r.pin(), "Key of this device, for clients to check");
+            row(sure ? "Tap again: the old token stops working" : "New token\u2026", null, null, () -> {
+                if (sure)
+                    r.renew();
+                sure = !sure;
+                rebuild();
+            });
+        }
+        footer("Lets a computer in your home network that has the token control this frame and change its settings. Encrypted with a key made on this device, so programs have to be told to accept that key. For the home network only: never open it to the internet.");
     }
 
     private static String time(double m) { return String.format(Locale.US, "%02d:%02d", (int) m / 60, (int) m % 60); }
@@ -128,7 +176,7 @@ final class SettingsPanel extends Panel {
 
         section("Staying on screen");
         boolean on = Keeper.homeEnabled(frame), home = Keeper.isHome(frame);
-        toggle("Be the home screen", !on ? null : home ? "\u2713 it is" : "Not picked in Android yet: tap here", on, v -> {
+        stayingRow = toggle("Be the home screen", !on ? null : home ? "\u2713 it is" : "Not picked in Android yet: tap here", on, v -> {
             Keeper.enableHome(frame, v != 0);
             if (v != 0) {
                 Keeper.comeBack(frame);
@@ -161,6 +209,8 @@ final class SettingsPanel extends Panel {
                 : home ? "The frame opens after a restart, a crash and with the Home button. To see Android's own just once, use \u201cOpen another app\u2026\u201d."
                 : Keeper.canOpenItself() ? "The frame comes back after a restart or a crash, and 5 minutes after you leave it. As the home screen it is there at once."
                 : "This version of Android does not let an app open itself. As the home screen, the frame opens after a restart and a crash.");
+        homeAssistant();
+        remote();
     }
 
     private void pickHome() {
