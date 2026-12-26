@@ -6,12 +6,12 @@ servers, keeps them on the device, and comes back by itself after a crash or a r
 
 | | Android | iPad |
 |---|---|---|
-| **Works on** | Android 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 and 16, also the Go edition, any processor | iPad 2 with iOS 9.0 to 9.3.6 (tried on 9.3.5) |
-| **You need** | nothing else | a jailbreak, once, and any computer |
+| **Works on** | Android 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 and 16, also the Go edition, any processor | iPad 2, iPad 3, iPad 4 and the first iPad mini, with iOS 9.0 to 9.3.6 ([what is tried](#install-on-an-old-ipad)) |
+| **You need** | nothing else | a jailbreak, once |
 | **Takes** | a few minutes | about 15 minutes, longer if the jailbreak takes many tries |
-| **Start here** | **[Install on Android](#install-on-android)** | **[Install on an iPad 2](#install-on-an-ipad-2)** |
+| **Start here** | **[Install on Android](#install-on-android)** | **[Install on an old iPad](#install-on-an-old-ipad)** |
 
-Nothing to build and no developer account: both are finished downloads.
+Nothing to build, no computer and no developer account: both install on the tablet itself.
 
 > [!IMPORTANT]
 > **It needs a running
@@ -82,12 +82,20 @@ offers each new release.
 
 </details>
 
-## Install on an iPad 2
+## Install on an old iPad
+
+For the iPads with a 32-bit processor that run iOS 9: **iPad 2, iPad 3, iPad 4 and the first
+iPad mini**. Settings > General > About shows the version. We use it on an iPad 2 with iOS
+9.3.5. The other three should work the same, but nobody has tried them yet: please
+[tell us](https://github.com/dhruvb14/immich-slideshow-old-devices-native-app/issues) how it
+goes. On the sharper screens of the iPad 3 and 4, photos are shown at 1024x768.
+
+An iPad 4 that has iOS 10 cannot use it, and the very first iPad stops at iOS 5.
 
 ### Step 1: Jailbreak the iPad
 
 Done on the iPad itself, once. At the end it has Cydia, a jailbreak that survives a
-restart, and OpenSSH. **All three already there? Go to
+restart. **Both already there? Go to
 [step 2](#step-2-install-the-app).**
 
 <details>
@@ -132,7 +140,7 @@ an app that does the same and can install the next two steps too.
 #### Jailbreak step 2: Make the jailbreak permanent
 
 **Only for iOS 9.3.5 and 9.3.6.** On 9.3.4 and older, Carbon's jailbreak already
-survives a restart: go on to jailbreak step 3. Settings > General > About shows
+survives a restart: go on to [step 2](#step-2-install-the-app). Settings > General > About shows
 the version.
 
 On 9.3.5 and 9.3.6 Carbon's jailbreak is gone after a restart until you add the
@@ -146,13 +154,6 @@ On 9.3.5 and 9.3.6 Carbon's jailbreak is gone after a restart until you add the
    restore, which erases it, helps then.
 3. Restart when asked. Then turn the iPad off and on once more: if Cydia still
    opens, the jailbreak is permanent.
-
-#### Jailbreak step 3: Install OpenSSH
-
-1. In Cydia, search for **OpenSSH** and install it.
-2. Find the iPad's address in Settings > Wi-Fi > (i), and reserve it in your router.
-
-The iPad's passwords are still the ones everyone knows: do not skip step 3 below.
 
 #### About the certificates
 
@@ -169,7 +170,32 @@ these certificates vouch for. To remove it: Settings > General > Profiles.
 
 ### Step 2: Install the app
 
-On any computer in the same network as the iPad. This downloads the latest release and
+On the iPad, which needs the internet for this:
+
+1. Open **<https://dhruvb14.github.io/immich-slideshow-old-devices-native-app/>** in Safari
+   and tap **Add it to Cydia**. Or in Cydia go to **Sources > Edit > Add** and enter that
+   address.
+2. In Cydia, search for **Photo Frame**, tap **Install**, then **Confirm**. Cydia also gets
+   the two small tools the app needs.
+
+The app then opens by itself. Now [add your servers](#add-your-servers).
+
+<details>
+<summary><b>Update or uninstall it</b></summary>
+
+**Update:** in Cydia, under **Changes**. New versions appear there. Settings and photos
+stay.
+
+**Uninstall:** in Cydia, under Installed. Settings and photos stay on the iPad then; to
+remove those too, use `uninstall.sh` from [the source](#build-from-source).
+
+</details>
+
+<details>
+<summary><b>Install it from a computer instead</b></summary>
+
+For example when the iPad is kept off the internet once it is jailbroken. It needs OpenSSH:
+search for it in Cydia and install it. Then, on a computer in the same network, this downloads the latest release and
 installs it. Put the iPad's address, from its Settings > Wi-Fi > (i), in place of
 `IPAD_IP`.
 
@@ -194,12 +220,10 @@ curl.exe -fsSLO https://raw.githubusercontent.com/dhruvb14/immich-slideshow-old-
 ```
 
 The first time, answer `yes` when it asks whether to connect. The password is the iPad's,
-`alpine` unless you changed it. Nothing shows while you type it. The app then opens by
-itself.
+`alpine` unless you changed it. Nothing shows while you type it.
 
-### Step 3: Change the iPad's passwords
-
-Everyone knows `alpine`. On the computer:
+**Change the iPad's passwords** once OpenSSH is on it: everyone knows `alpine`. On the
+computer:
 
 ```bash
 ssh -oHostKeyAlgorithms=+ssh-rsa root@IPAD_IP
@@ -207,23 +231,11 @@ ssh -oHostKeyAlgorithms=+ssh-rsa root@IPAD_IP
 
 Then type `passwd` for the first password, and `passwd mobile` for the second.
 
-Now [add your servers](#add-your-servers).
+**Update:** run the installer again.
 
-<details>
-<summary><b>Update or uninstall it</b></summary>
-
-**Update:** run the installer from step 2 again. Settings and photos stay.
-
-**Uninstall:** in Cydia, under Installed. Settings and photos stay on the iPad then; to
-remove those too, use `uninstall.sh` from [the source](#build-from-source).
-
-</details>
-
-<details>
-<summary><b>Install it by hand</b></summary>
-
-Download `PhotoFrame-VERSION-ios9.deb` from the [latest release](https://github.com/dhruvb14/immich-slideshow-old-devices-native-app/releases/latest), and on a Mac or
-Linux:
+**By hand,** without the script: download `PhotoFrame-VERSION-ios9.deb` from the
+[latest release](https://github.com/dhruvb14/immich-slideshow-old-devices-native-app/releases/latest),
+and on a Mac or Linux:
 
 ```bash
 ssh -oHostKeyAlgorithms=+ssh-rsa root@IPAD_IP "cat > /tmp/p.deb && dpkg -i /tmp/p.deb" < PhotoFrame-VERSION-ios9.deb
@@ -237,8 +249,8 @@ So nothing expires after 7 days, but the jailbreak has to stay active.
 <details>
 <summary><b>A newer iPad or iPhone?</b></summary>
 
-**You are on your own here.** The download does not run on it: it is for the iPad 2's
-32-bit processor and needs the jailbreak, to be installed at all and to come back by
+**You are on your own here.** The download does not run on it: it is for old
+32-bit processors and needs the jailbreak, to be installed at all and to come back by
 itself. The code is here if you want to build a version without those parts, with
 Xcode and your own signing; that is neither tested nor supported. The easy way: a newer
 device shows the
@@ -363,7 +375,7 @@ broker, and it appears there as a device. Both: [docs/remote-control.md](docs/re
 
 **iPad**
 
-- **The installer says that `ldid` or `uikittools` is missing:** install **Link Identity
+- **The computer's installer says that `ldid` or `uikittools` is missing:** install **Link Identity
   Editor** or **UIKit Tools** in Cydia, and run it again.
 - **Install fails right after a restart:** give the iPad a minute, run it again.
 - **Cydia shows certificate errors for its sources:** the certificates from
@@ -453,7 +465,8 @@ settings and photos.
 
 You need Apple's Command Line Tools (`xcode-select --install`). No Xcode, no iOS SDK, no
 Theos, no Apple developer account. The iPad has to be
-[jailbroken](#step-1-jailbreak-the-ipad).
+[jailbroken](#step-1-jailbreak-the-ipad) and have OpenSSH from Cydia. Change its passwords:
+see *Install it from a computer instead* [above](#step-2-install-the-app).
 
 1. Build it:
 

@@ -1,0 +1,36 @@
+name: Cydia source
+# Puts the iPad package of the latest release on GitHub Pages, as a source for Cydia, so
+# that an iPad installs and updates the app without a computer.  release.yml calls this
+# when it has published a release.
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [pkg/source.py, .github/workflows/cydia.yml]
+permissions:
+  contents: read
+jobs:
+  pages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write         # GitHub Pages wants to know which workflow it is
+    environment:
+      name: github-pages
+      url: ${{ steps.it.outputs.page_url }}
+    concurrency: cydia-source
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -R "$GITHUB_REPOSITORY" -p 'PhotoFrame-*-ios9.deb' -D deb
+          pkg/source.py deb/*.deb site "https://$GITHUB_REPOSITORY_OWNER.github.io/${GITHUB_REPOSITORY#*/}/"
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+      - id: it
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

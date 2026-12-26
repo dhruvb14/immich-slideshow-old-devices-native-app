@@ -85,3 +85,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: gh run download "$GITHUB_RUN_ID" -p 'release-*' -D files
       - run: .github/release.sh publish files/*/*
+  # the page that Cydia on an iPad gets the app from
+  cydia:
+    needs: [ipad, publish]
+    if: always() && needs.ipad.result == 'success' && needs.publish.result == 'success'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/cydia.yml
