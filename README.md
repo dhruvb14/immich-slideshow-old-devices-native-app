@@ -4,8 +4,6 @@ Gives an old tablet a second life as a photo frame. It shows the photos of one o
 [immich-slideshow-old-devices](https://github.com/damarte/immich-slideshow-old-devices)
 servers, keeps them on the device, and comes back by itself after a crash or a restart.
 
-<img src="test/screenshots/ios/bar.png" width="340" alt="A photo with the bar at the bottom: Previous, Pause, Next, Albums, Settings"> <img src="test/screenshots/ios/settings.png" width="340" alt="Settings with the photo sources and the album to show">
-
 | | Android | iPad |
 |---|---|---|
 | **Works on** | Android 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 and 16, also the Go edition, any processor | iPad 2 with iOS 9.0 to 9.3.6 (tried on 9.3.5) |
