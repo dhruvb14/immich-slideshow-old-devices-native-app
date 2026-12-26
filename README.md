@@ -146,8 +146,9 @@ the version.
 On 9.3.5 and 9.3.6 Carbon's jailbreak is gone after a restart until you add the
 [iocaste](https://github.com/staturnzz/iocaste) untether.
 
-1. Open Cydia and let it load its sources. Certificate or SSL errors here mean
-   the profile from jailbreak step 1 is missing: install it, then refresh.
+1. Open Cydia and let it load its sources. Some it comes with are no longer online:
+   errors about those are fine, carry on. Certificate or SSL errors mean the profile from
+   jailbreak step 1 is missing: install it, then refresh.
 2. Search for **iocaste untether**, install it.
    **Do not leave Cydia or cut the power while it installs** (up to 5 minutes):
    an interrupted install can leave the iPad restarting for ever, and only a
@@ -175,6 +176,9 @@ On the iPad, which needs the internet for this:
 1. Open **<https://dhruvb14.github.io/immich-slideshow-old-devices-native-app/>** in Safari
    and tap **Add it to Cydia**. Or in Cydia go to **Sources > Edit > Add** and enter that
    address.
+
+   **Errors about other sources are fine: carry on.** Some that Cydia comes with are no
+   longer online. Only an error that names `dhruvb14.github.io` matters.
 2. In Cydia, search for **Photo Frame**, tap **Install**, then **Confirm**. Cydia also gets
    the two small tools the app needs.
 
@@ -378,7 +382,8 @@ broker, and it appears there as a device. Both: [docs/remote-control.md](docs/re
 - **The computer's installer says that `ldid` or `uikittools` is missing:** install **Link Identity
   Editor** or **UIKit Tools** in Cydia, and run it again.
 - **Install fails right after a restart:** give the iPad a minute, run it again.
-- **Cydia shows certificate errors for its sources:** the certificates from
+- **Cydia shows errors for some sources:** fine, as some it comes with are no longer online.
+- **Cydia shows certificate errors:** the certificates from
   the [jailbreak's step 1](#step-1-jailbreak-the-ipad) are missing.
 - **The iPad restarts for ever:** restore it with
   [Legacy iOS Kit](https://github.com/LukeZGD/Legacy-iOS-Kit/wiki/Restore-32-bit-Device).
