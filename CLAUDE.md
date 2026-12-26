@@ -18,7 +18,24 @@ place to find out. This includes the screenshot tests.
   pictures (`update`) without having looked at them.
 - A missing Android image: `sdkmanager "system-images;android-API;default;arm64-v8a"`
   (`x86_64` on an Intel computer). `android/test/versions` lists the ones needed; keep
-  it the same as in `.github/workflows/android.yml`.
+  it the same as in `.github/workflows/ui.yml`.
+
+## The UI tests run at night
+
+Pull requests run the unit tests and build both apps. The simulator and the emulators run
+every night on `main`; when they fail, the issue "UI tests fail on main" opens: see to it
+first. When a change is meant to alter a screen, give its pull request the label
+`ui-tests` once it is ready: that runs them there, and adds the new pictures.
+
+## When GitHub adds screenshots to a pull request
+
+A workflow's own commit ("Pictures: ... changed") does not start the tests: they wait for
+the owner to approve them. Do not leave a pull request like that. After each push, when
+the checks have ended, `git pull`; if there is such a commit:
+
+1. Look at each picture in it. A change that was not meant is a mistake to fix, not to keep.
+2. If they are right, push an empty commit, which starts the tests without an approval:
+   `git commit --allow-empty -m "Run the tests with the new pictures" && git push`
 
 ## When GitHub has no Mac free
 

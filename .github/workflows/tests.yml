@@ -1,0 +1,64 @@
+# The quick tests, for every pull request and main: the logic of both apps, and that they build.
+# Those of the screens run at night: ui.yml.
+name: Tests
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  pull_request:
+    paths-ignore: ['**.md']
+concurrency:             # a newer push replaces the run of the one before
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  # Which app can the change affect?  The jobs of the other one are skipped.
+  affects:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      ipad: ${{ steps.it.outputs.ipad }}
+      android: ${{ steps.it.outputs.android }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 2        # the commit before is main without the change
+      - id: it
+        run: git diff --name-only --no-renames HEAD^1 HEAD | .github/affects.sh | tee -a "$GITHUB_OUTPUT"
+
+  # GitHub has few Macs, and gives up on a job that waits 15 minutes for one.
+  # Each part runs even if the one before failed.
+  ipad:
+    needs: affects
+    if: needs.affects.outputs.ipad == 'true'
+    runs-on: macos-15-intel     # the ARM ones (macos-15) are often all taken
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: for f in *.sh test/*.sh; do bash -n "$f"; done
+      - run: test/run.sh
+        if: "!cancelled()"
+      - name: Build the package
+        if: "!cancelled()"
+        run: |
+          ./package.sh
+          for f in build/ImmichFrame.app/ImmichFrame build/immichframe-keeper; do lipo -archs "$f" | grep -qw armv7; done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: "!cancelled()"
+        with:
+          name: PhotoFrame-ios9-deb
+          path: build/*.deb
+  android:
+    needs: affects
+    if: needs.affects.outputs.android == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: android/test/run.sh
+      - run: android/build.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: PhotoFrame-apk
+          path: build/android/PhotoFrame.apk
