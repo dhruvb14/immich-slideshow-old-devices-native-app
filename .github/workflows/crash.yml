@@ -11,6 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         ref: [dbd214f3, a9afd24a, main]
+        again: [1, 2]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -23,16 +24,15 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "system-images;android-34;default;x86_64" > /dev/null
           android/test/emulator.sh 34
       - run: |
-          # the test's own setup, as it is in that version, then only kills
-          sed '/^if .*{1:-}" = staying/,$d' android/test/device.sh > android/test/kill.sh
+          # the test itself, in that version, up to the kill; then what Android logged
+          sed '/killed without a word.*within 30/q' android/test/device.sh > android/test/kill.sh
           cat >> android/test/kill.sh <<'E'
-          set +e +o pipefail
-          a logcat -G 8M; a logcat -c; config 5000 3600 ''
-          sh_ pm enable $PKG/$PKG.Home; sleep 2; sh_ cmd package set-home-activity $PKG/$PKG.Home; sh_ input keyevent 3; sleep 5
-          for i in $(seq ${KILLS:-20}); do p=$(pid); echo "$i: $p"; sh_ kill -9 "$p"; sleep 4; done
+          fi; fi
+          set +e +o pipefail; sleep 5
           sh_ cat /data/data/$PKG/files/app.log > app.log
-          echo "CRASHES: $(grep -c crashed: app.log)"; grep -A35 crashed: app.log | head -80
-          echo ======; a logcat -d | grep -E "vsync|DisplayEvent|Choreographer|urface.?[fF]linger|Skipped|Displayed $PKG|FATAL|Killing .*$PKG|Start proc .*$PKG" | tail -150
+          echo "CRASHES: $(grep crashed: app.log | grep -vc 'on purpose')"; grep -v 'on purpose' app.log | grep -A45 crashed: | head -60
+          echo ======; a logcat -d -t 3000 | grep -vE "chatty|wpa_supplicant|bluetooth|GnssLocation" | tail -700
           exit 0
           E
+          adb=$(. android/env.sh; command -v adb); $adb logcat -G 8M; $adb logcat -c
           bash android/test/kill.sh staying
