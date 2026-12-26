@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- Only this page's own style and script: test/page.py update writes their hashes -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-1ury74Bd5MjCeq6xr7N+wWdC8r2hChyVjtAB+ZGL0pE='; script-src 'sha256-lCCSPKcUd4xQcS4LkpphTI4RJyl/PfRORJ74YzfxmRM='; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-1ury74Bd5MjCeq6xr7N+wWdC8r2hChyVjtAB+ZGL0pE='; script-src 'sha256-7o3+rAz55Lj6usSST/gqtkIGWySAbzpT/KZIQJ4EuCk='; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Photo Frame</title>
 <link rel="icon" href="data:,">
@@ -68,6 +68,7 @@ pre { margin: 0; padding: 12px 16px; font: 12px/1.4 Menlo, Consolas, monospace; 
    HTML.  The login goes with each request from here; it is no cookie, so no other page can use it. */
 const $ = id => document.getElementById(id), KEY = 'photoframe';
 let login = sessionStorage.getItem(KEY), state, settings, mqtt, last = '', drawn = '', logText = null, held = false;
+let typed = '';                         /* the broker's password, from saving it until its certificate is accepted: to type it once */
 
 /* ---- the frame ---- */
 
@@ -308,20 +309,23 @@ const pages = {
 		const [a, address] = field('Broker', {value: mqtt.host, placeholder: '192.0.2.20'}), [b, port] = field('Port', {value: mqtt.port, inputMode: 'numeric'});
 		const [c, user] = field('User name', {value: mqtt.user, placeholder: 'None'}), [d, password] = field('Password', {type: 'password', placeholder: mqtt.passwordSet ? 'Kept. Type to change it' : 'None', autocomplete: 'new-password'});
 		const [e, name] = field('Name', {value: mqtt.name}), [f, prefix] = field('Prefix', {value: mqtt.prefix});
-		const tls = h('input', {type: 'checkbox', className: 'switch', 'aria-label': 'Encrypted (TLS)', checked: mqtt.tls, onclick: x => x.stopPropagation(), onchange: () => { if (port.value === (tls.checked ? '1883' : '8883')) port.value = tls.checked ? 8883 : 1883; }});
+		const tls = h('input', {type: 'checkbox', className: 'switch', 'aria-label': 'Encrypted (TLS)', checked: mqtt.tls, onclick: x => x.stopPropagation(), onchange: () => { if (port.value === (tls.checked ? '1883' : '8883')) port.value = tls.checked ? 8883 : 1883; hint(); }});
+		/* the frame gives the password it has to no other broker, and not without encryption: whoever has the token could have it sent to themselves */
+		const again = () => mqtt.passwordSet && user.value.trim() && (address.value.trim() !== mqtt.host || Number(port.value) !== mqtt.port || mqtt.tls && !tls.checked);
+		const hint = () => { password.placeholder = again() ? 'Type it again for this change' : mqtt.passwordSet ? 'Kept. Type to change it' : 'None'; };
 		const save = async () => {
 			const some = {host: address.value.trim(), port: port.value.trim() ? Number(port.value) : tls.checked ? 8883 : 1883, tls: tls.checked, user: user.value.trim(), name: name.value.trim(), prefix: prefix.value.trim()};
 			if (isNaN(some.port)) return say('The port has to be a number');
 			if (password.value) some.password = password.value;
-			/* the frame never sends a password it has to another broker, or without encryption */
-			if (!some.password && some.user && mqtt.passwordSet && (some.host !== mqtt.host || some.port !== mqtt.port || mqtt.tls && !some.tls)) return say('Type the password again: it was for the broker as it was');
+			if (!some.password && again()) { password.focus(); return say('Type the broker\u2019s password again. The frame does not send the one it has to another address'); }
 			if (!mqtt.host && some.host) some.on = true;
-			await back(() => ask('POST', 'mqtt', some));
+			await back(async () => { await ask('POST', 'mqtt', some); typed = some.password || typed; });
 		};
+		for (const i of [address, port, user]) i.addEventListener('input', hint);
 		const cert = trust();
 		return ['Home Assistant', [group('MQTT broker', [a, b, h('div', {className: 'row taps', onclick: () => tls.click()}, words('Encrypted (TLS)'), tls), cert && row('Certificate\u2026', {detail: cert, cls: refused() ? 'red' : '', go: 'certificate'})],
 			'Without encryption, whoever can listen in your network can read the password. With it, often on port 8883, the frame has to trust the broker\u2019s certificate, or you accept it here once the broker has shown it.'),
-			group(null, [c, d]), group('In Home Assistant', [e, f], 'The name of this frame, and the discovery prefix. Leave that as it is, unless you changed it in Home Assistant.')], save];
+			group(null, [c, d], 'Another address, port or certificate needs the password again, although it stays the same: otherwise somebody who got into this page could have the frame send it to them. On the frame itself it is kept.'), group('In Home Assistant', [e, f], 'The name of this frame, and the discovery prefix. Leave that as it is, unless you changed it in Home Assistant.')], save];
 	},
 
 	certificate() {
@@ -330,13 +334,14 @@ const pages = {
 		const accepted = !x || x.trusted === 'accepted', day = t => new Date(t).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'});
 		const flaw = !x ? null : x.subject == null ? 'The frame cannot read what it says.' : [Date.now() > Date.parse(x.until) && 'It has expired.', Date.now() < Date.parse(x.from) && 'It is not valid yet.',
 			!x.forHost && (x.names.length ? 'It is for another address.' : 'It does not say which address it is for, as many home-made ones.'), x.own && 'It vouches for itself.'].filter(Boolean).join(' ');
-		const [p, password] = field('Password', {type: 'password', placeholder: 'of ' + (mqtt.user || ''), autocomplete: 'new-password'}), needs = refused() && mqtt.user && mqtt.passwordSet;
+		const [p, password] = field('Password', {type: 'password', placeholder: 'of ' + (mqtt.user || ''), autocomplete: 'new-password'}), needs = refused() && mqtt.user && mqtt.passwordSet && !typed;
 		return ['Certificate', [x && x.subject != null && group(trust(), [row(x.subject || 'Nobody', {detail: 'Issued to'}), row(x.issuer || 'Nobody', {detail: 'Issued by'}),
 			row(x.names.length ? x.names.join(', ') + (x.more ? ' and ' + x.more + ' more' : '') : 'No address given', {detail: 'Is for'}), row(day(x.from), {detail: 'Valid from'}), row(day(x.until), {detail: 'Valid until'})], flaw),
 			group('SHA-256 fingerprint', row(print.toUpperCase().match(/../g).join(':'), {cls: 'mono'}), refused() ? 'Whoever pretends to be your broker has another fingerprint. Compare it with the one on the broker, and only then trust it below.' : null),
 			refused() && group(null, [needs && p, row('Trust this certificate', {cls: 'blue', tap: () => {
 				if (needs && !password.value) return say('Type the broker\u2019s password again: the frame gives the one it has to no new certificate');
-				back(() => ask('POST', 'mqtt', Object.assign({accepted: print}, password.value && {password: password.value})));
+				const p = password.value || typed;
+				back(async () => { await ask('POST', 'mqtt', Object.assign({accepted: print}, p && {password: p})); typed = ''; });
 			}})], 'Only exactly this one is trusted, also when it has expired or is for another address.'),
 			accepted && group(null, row('Stop trusting it', {cls: 'red', tap: () => back(() => ask('POST', 'mqtt', {accepted: null}))}))]];
 	},
@@ -417,7 +422,7 @@ function drawLogin(why) {
 	}}, group('Log in', [a, b]), group(null, go), h('p', {className: 'note'}, why || 'User name and token are on the frame: Settings, Remote control. The token is the password.')));
 }
 function logOut(byHand) {
-	login = null; state = settings = mqtt = null; logText = null; drawn = '';
+	login = null; state = settings = mqtt = null; typed = ''; logText = null; drawn = '';
 	sessionStorage.removeItem(KEY);
 	for (const t of waiting.values()) clearTimeout(t);
 	waiting.clear();
@@ -425,8 +430,8 @@ function logOut(byHand) {
 	if (!$('password')) drawLogin();
 }
 
-let ticks = 0;                          /* every 10 seconds, and every 2 while photos come in */
-setInterval(() => { if (++ticks % 5 && !(state && state.checking)) return; if (!document.hidden && login && !$('password')) load(); }, 2000);
+let ticks = 0;                          /* every 10 seconds, and every 2 while photos come in or the broker is asked */
+setInterval(() => { if (++ticks % 5 && !(state && state.checking) && !(mqtt && /^Connecting/.test(mqtt.status))) return; if (!document.hidden && login && !$('password')) load(); }, 2000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && login && !$('password')) load(); });
 draw();
 load();

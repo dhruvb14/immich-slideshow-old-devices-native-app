@@ -235,7 +235,7 @@ Without the password the frame forgets the old one, as with a new `host`.
 ### How it is protected
 
 - Every request needs the token, in the `Authorization` header only. It has 138 random bits.
-- Requests from web pages are refused, so no page you visit can use it.
+- Requests from web pages other than the frame's own are refused, so no page you visit can use it.
 - Wrong tokens are answered slowly, 8 connections at most are open, 4 for each address, and one that
   has not shown the right token makes room for the next. Whoever has the token is not
   held up by those who guess.
