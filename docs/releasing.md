@@ -12,9 +12,9 @@ is also the version code 10203, so each part stays below 100.
    merged pull requests, to edit as you like. Without any text it is written for you.
 5. **Publish release**. Within a minute GitHub opens the pull request *Version 1.2.3*
    from the branch `release/v1.2.3`, which changes `VERSION`, and makes the release a draft, without its tag.
-6. Merge that pull request.
+6. Merge that pull request once its checks have passed. Nothing is tested after that.
 
-GitHub then tests and builds both apps, and publishes the release with
+GitHub then builds both apps, and publishes the release with
 `PhotoFrame-1.2.3.apk` and `PhotoFrame-1.2.3-ios9.deb`, some minutes later. The tag is on
 the commit of that merge, so the release has all that was on `main` by then. The *Release*
 run under **Actions** shows how far it is (`.github/workflows/release.yml`). It publishes
