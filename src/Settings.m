@@ -507,7 +507,7 @@ static double pausedUntil(Store *store)
 	case SYNC:      return 3;
 	case NIGHT:     return 3;
 	case HOME:      return 2;
-	case REMOTE:    return _remote.on ? 5 : 1;
+	case REMOTE:    return _remote.on ? 6 : 1;
 	default:        return pausedUntil(_store) ? 1 : 2;
 	}
 }
@@ -605,9 +605,11 @@ static double pausedUntil(Store *store)
 #endif
 		if (r == 0)
 			return [self cell:@"Control over the network" detail:_remote.problem toggle:T_REMOTE on:_remote.on];
-		if (r == 4)
+		if (r == 2)
+			return [self cell:_remote.user detail:@"User name for the web page at that address. The token is its password." toggle:0 on:NO];
+		if (r == 5)
 			return [self cell:_sure ? @"Tap again: the old token stops working" : @"New token\u2026" detail:nil toggle:0 on:NO];
-		UITableViewCell *c = [self cell:r == 1 ? address : r == 2 ? token : pin detail:r == 1 ? @"Address" : r == 2 ? @"Token" : @"Key of this device, for clients to check" toggle:0 on:NO];
+		UITableViewCell *c = [self cell:r == 1 ? address : r == 3 ? token : pin detail:r == 1 ? @"Address" : r == 3 ? @"Token" : @"Key of this device, for clients to check" toggle:0 on:NO];
 		c.textLabel.font = [UIFont fontWithName:@"Menlo" size:14];
 		c.selectionStyle = UITableViewCellSelectionStyleNone;
 		return c;
@@ -657,7 +659,9 @@ static double pausedUntil(Store *store)
 		[self refresh];
 	} else if (p.section == HOME && p.row == 1) {
 		[self editBroker:NO];
-	} else if (p.section == REMOTE && p.row == 4) {
+	} else if (p.section == REMOTE && p.row == 2) {
+		[self editUser:_remote.user problem:nil];
+	} else if (p.section == REMOTE && p.row == 5) {
 		if (_sure)
 			[_remote renew];
 		_sure = !_sure;
@@ -674,6 +678,26 @@ static double pausedUntil(Store *store)
 }
 
 #pragma mark sources
+
+- (void)editUser:(NSString *)user problem:(NSString *)problem
+{
+	UIAlertController *a = [UIAlertController alertControllerWithTitle:@"User name" message:problem ?: @"For the web page" preferredStyle:UIAlertControllerStyleAlert];
+	__weak UIAlertController *weak = a;
+	[a addTextFieldWithConfigurationHandler:^(UITextField *f) {
+		f.placeholder = @"photoframe";
+		f.text = user;
+		f.autocorrectionType = 1;       /* no */
+		f.autocapitalizationType = 0;   /* none */
+	}];
+	[a addAction:[UIAlertAction actionWithTitle:@"Save" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+		NSString *typed = weak.textFields[0].text;
+		if (![self->_remote rename:typed.length ? typed : @"photoframe"])
+			return [self editUser:typed problem:@"1 to 32 letters, digits, dots, - and _"];
+		[self refresh];
+	}]];
+	[a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+	[self presentViewController:a animated:YES completion:nil];
+}
 
 - (void)edit:(Source *)s { [self edit:s name:s.name url:s.url problem:nil]; }
 

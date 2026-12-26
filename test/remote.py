@@ -30,7 +30,16 @@ ok(ask(a, "GET", "/api/state", token="")[0] == 401 and ask(a, "GET", "/nothing",
 ok(r[0] == 401 and t > 1.9, "a wrong token: refused, after a while")
 ok(ask(a, "GET", "/api/state", token=a.token[:-1])[0] == 401 and ask(a, "GET", "/api/state", token=a.token + "x")[0] == 401, "a part of it, or more than it: refused")
 ok(ask(a, "GET", "/api/state?token=" + a.token, token="")[0] == 401 and ask(a, "GET", "/api/state?token=" + a.token)[0] == 400, "never in the address")
-ok(ask(a, "GET", "/api/state", more="Origin: http://frame\r\n")[0] == 403 and ask(a, "GET", "/api/state", more="Origin: null\r\n")[0] == 403, "nothing for a web page")
+ok(all(ask(a, "GET", "/api/state", more="Origin: %s\r\n" % o)[0] == 403 for o in ("http://frame", "https://frame.evil", "https://evil", "https://frame:1", "")) and ask(a, "GET", "/api/state", more="Origin: null\r\n")[0] == 403, "nothing for another web page")
+ok(ask(a, "GET", "/api/state", more="Origin: https://frame\r\n")[0] == 200, "only for the frame's own")
+code, head, page = raw(a, b"GET / HTTP/1.1\r\nHost: frame\r\n\r\n")
+ok(code == 200 and page == open("web/page.html", "rb").read() and "text/html" in head and "frame-ancestors 'none'" in head, "the web page, before the login")
+ok(all(x not in page.decode() for x in (a.token, a.pin)), "with nothing of this frame in it")
+def basic(user, token): return ask(a, "GET", "/api/state", token="", more="Authorization: Basic %s\r\n" % base64.b64encode((user + ":" + token).encode()).decode())[0]
+ok(basic("photoframe", a.token) == 200, "its login: the user name and the token")
+ok([basic(*x) for x in (("admin", a.token), ("", a.token), ("photoframe", a.token[:-1]), ("photoframe", ""), ("Photoframe", a.token))] == [401] * 5, "another user name or token: refused")
+ok("basic" not in raw(a, b"GET /api/state HTTP/1.1\r\n\r\n")[1].lower(), "the browser's own login does not open")
+ok([a.do("user " + x) for x in ("", "a b", "a:b", "x" * 33, "k\u00e4te")] == ["no"] * 5 and a.do("user kitchen.1") == "ok" and basic("photoframe", a.token) == 401 and basic("kitchen.1", a.token) == 200, "another user name: only that one from then on")
 code, head, _ = raw(a, ("OPTIONS /api/state HTTP/1.1\r\nAuthorization: Bearer %s\r\n\r\n" % a.token).encode())
 ok(code == 405 and "access-control" not in head.lower(), "and no leave to ask")
 go = [threading.Thread(target=ask, args=(a, "GET", "/api/state"), kwargs=dict(token="wrong")) for _ in range(3)]
@@ -41,7 +50,7 @@ ok(r[0] == 200 and t < 1, "the right token does not wait for the wrong ones")
 
 # the state and the slideshow
 code, d = ask(a, "GET", "/api/state")
-ok(sorted(d) == sorted("version system started uptime ended onScreen paused night photo showing albums checking storage sources".split()), "state: " + " ".join(sorted(d)))
+ok(sorted(d) == sorted("version system home started uptime ended onScreen paused night photo showing albums checking storage sources".split()), "state: " + " ".join(sorted(d)))
 ok(d["started"] == "2001-09-09T01:46:40Z" and d["paused"] is False and d["sources"] == [] and d["storage"] == {"used": None, "limit": None, "streaming": False}
    and d["showing"] == {"id": "all", "name": "All albums", "default": True}, "of a new frame")
 ok(ask(a, "POST", "/api/previous") == (409, {"error": "there is no photo before this one"}), "nothing before the first: says so")
@@ -110,6 +119,16 @@ ok([x["name"] for x in d["albums"]] == ["All albums", "Dogs", "K\u00e4tzchen \"2
 text = json.dumps(d)
 ok("http" not in text and "127.0.0.1" not in text and a.token not in text, "no address of a source in the state")
 
+# the photos of one source, and the home screen
+ok(ask(a, "POST", "/api/purge", {})[0] == 400 and ask(a, "POST", "/api/purge", {"source": "nobody"})[0] == 400 and ask(a, "POST", "/api/purge", {"source": 1})[0] == 400, "purge: which source?")
+ok(ask(a, "POST", "/api/purge", {"source": two[1]["id"]}) == (200, {"ok": True}), "purge")
+for _ in range(100):
+    s = ask(a, "GET", "/api/state")[1]["sources"][1]
+    if s["photos"] == 0: break
+    time.sleep(0.1)
+ok(s["photos"] == 0 and s["enabled"] is False and ask(a, "GET", "/api/state")[1]["sources"][0]["photos"] == 5, "it is off and its photos are gone, the others stay")
+ok(ask(a, "POST", "/api/home", {"on": 1})[0] == 400 and ask(a, "POST", "/api/home", {"on": True}) == (409, {"error": "no home screen to choose"}), "home screen: as the app says")
+
 # the log
 code, d = ask(a, "GET", "/api/log")
 ok(code == 200 and "5 listed, 10 added" in d and "remote control: settings changed" in d, "app.log" + ("" if code == 200 else " %d" % code))
@@ -118,7 +137,7 @@ everything = a.file("app.log") + json.dumps(ask(a, "GET", "/api/settings")[1]) +
 ok(all(k not in everything for k in (a.token, keys["key"], keys["cert"])) and "album_id" not in a.file("app.log") and "http://" not in a.file("app.log"), "neither the token, the key nor an address in it")
 
 # what is no proper request
-ok(ask(a, "GET", "/api/nothing")[0] == 404 and ask(a, "GET", "/")[0] == 404 and ask(a, "GET", "/api/state/")[0] == 404, "no such path")
+ok(ask(a, "GET", "/api/nothing")[0] == 404 and ask(a, "GET", "/page.html")[0] == 404 and ask(a, "GET", "/?x")[0] == 400 and ask(a, "POST", "/")[0] == 404 and ask(a, "GET", "/api/state/")[0] == 404, "no such path")
 ok(ask(a, "GET", "/api/next")[0] == 405 and ask(a, "POST", "/api/state")[0] == 405 and ask(a, "PUT", "/api/settings", {})[0] == 405 and ask(a, "GET", "/api/state")[1]["photo"]["id"] == "photo-001", "only GET to read and POST to change")
 auth = ("Authorization: Bearer %s\r\n" % a.token).encode()
 r = [timed(ask, a, "POST", "/api/settings", b"{}" + b" " * n) for n in (3000, 5000, 16000, 17000, 40000, 65534)]
@@ -199,7 +218,7 @@ a.do("renew"); a.ready()
 ok(a.token != old[0] and a.pin == old[1] and ask(a, "GET", "/api/state", token=old[0])[0] == 401 and ask(a, "GET", "/api/state")[0] == 200, "a new token: the old one is refused, the key stays")
 old = a.token, a.pin
 a.end(); a = App(folder + "/a", a.port); a.ready()
-ok((a.token, a.pin) == old and ask(a, "GET", "/api/state")[0] == 200, "after a restart: on, with the same token and key")
+ok(json.loads(a.file("remote.json"))["user"] == "kitchen.1" and (a.token, a.pin) == old and ask(a, "GET", "/api/state")[0] == 200, "after a restart: on, with the same token and key")
 a.do("off"); a.end(); a = App(folder + "/a", a.port); a.do("token")
 ok(closed(a), "or off, when it was")
 b = App(folder + "/b"); b.on()

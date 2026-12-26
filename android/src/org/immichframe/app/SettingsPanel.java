@@ -102,6 +102,7 @@ final class SettingsPanel extends Panel {
         if (r.on()) {
             String ip = Remote.address();
             code(Store.fixedDates ? "https://192.0.2.10:8181" : ip == null ? "No network" : "https://" + ip + ":" + Remote.PORT, "Address");
+            row(r.user(), "User name for the web page at that address. The token is its password.", null, () -> new UserPanel(this).show());
             code(Store.fixedDates ? "fake-fake-fake-fake-fake-fake-fake" : r.token(), "Token");
             code(Store.fixedDates ? "sha256//ZmFrZS1mYWtlLWZha2UtZmFrZS1mYWtlLWZha2UtZmE=" : r.pin() == null ? "\u2026" : r.pin(), "Key of this device, for clients to check");
             row(sure ? "Tap again: the old token stops working" : "New token\u2026", null, null, () -> {

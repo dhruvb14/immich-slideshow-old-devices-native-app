@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Only this page's own style and script: test/page.py update writes their hashes -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-1ury74Bd5MjCeq6xr7N+wWdC8r2hChyVjtAB+ZGL0pE='; script-src 'sha256-lCCSPKcUd4xQcS4LkpphTI4RJyl/PfRORJ74YzfxmRM='; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photo Frame</title>
+<link rel="icon" href="data:,">
+<style>
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+body { margin: 0; background: #efeff4; color: #000; font: 17px/1.3 -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; }
+header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; height: 44px; padding: 0 8px; background: #f7f7f8; border-bottom: 1px solid #c8c7cc; }
+header h1 { flex: 2; margin: 0; font-size: 17px; font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+header div { flex: 1; min-width: 0; white-space: nowrap; }
+header div:last-child { text-align: right; }
+main { max-width: 620px; margin: 0 auto; padding-bottom: 60px; }
+h2 { margin: 28px 16px 7px; font-size: 13px; font-weight: 400; color: #6d6d72; text-transform: uppercase; }
+.note { margin: 7px 16px 0; font-size: 13px; color: #6d6d72; }
+.group { background: #fff; border: solid #c8c7cc; border-width: 1px 0; }
+.group.first { margin-top: 35px; }
+.row { position: relative; display: flex; align-items: center; width: 100%; min-height: 44px; padding: 6px 16px; border: 0; background: #fff; color: inherit; font: inherit; text-align: left; }
+.row + .row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: 1px solid #c8c7cc; }
+.row > .words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.row small { display: block; font-size: 12px; color: #8e8e93; }
+.row .value { margin-left: 12px; color: #8e8e93; text-align: right; }
+.row .more { margin-left: 10px; color: #c7c7cc; font-size: 22px; line-height: 1; }
+.row .tick { margin-left: 10px; color: #007aff; }
+button { cursor: pointer; }
+button.row:active, .row.taps:active { background: #d9d9d9; }
+.plain { padding: 8px; border: 0; background: none; color: #007aff; font: inherit; }
+button.words { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.plain:disabled, .step button:disabled { color: #c7c7cc; }
+.blue { color: #007aff; } .red { color: #ff3b30; } .strong { font-weight: 600; }
+.mono { font-family: Menlo, Consolas, monospace; font-size: 13px; }
+.center { text-align: center; }
+.row input[type=text], .row input[type=password], .row input[type=url], .row input[type=time], .row select { flex: 1; min-width: 0; height: 32px; border: 0; background: none; color: inherit; font: inherit; }
+.row input:focus { outline: none; }
+.row label { width: 120px; flex: none; }
+.row input[type=time], .row select { flex: none; max-width: 60%; color: #8e8e93; text-align: right; }
+.switch { position: relative; flex: none; width: 51px; height: 31px; margin: 0 0 0 12px; -webkit-appearance: none; appearance: none; border-radius: 16px; background: #fff; box-shadow: inset 0 0 0 2px #e5e5e5; cursor: pointer; transition: background .2s, box-shadow .2s; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgba(0,0,0,.35); transition: left .2s; }
+.switch:checked { background: #4cd964; box-shadow: none; }
+.switch:checked::after { left: 22px; }
+.step { display: flex; flex: none; align-items: center; margin-left: 8px; }
+.step input { width: 58px; height: 29px; border: 0; background: none; color: #8e8e93; font: inherit; text-align: right; -moz-appearance: textfield; appearance: textfield; }
+.step input::-webkit-inner-spin-button, .step input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.step span { margin: 0 10px 0 5px; color: #8e8e93; }
+.step button { width: 47px; height: 29px; border: 1px solid #007aff; background: #fff; color: #007aff; font: 20px/1 Helvetica, Arial, sans-serif; touch-action: manipulation; }
+.step button:active { background: #cce4ff; }
+.step button:nth-of-type(1) { border-radius: 4px 0 0 4px; border-right: 0; } .step button:nth-of-type(2) { border-radius: 0 4px 4px 0; }
+.three { display: flex; border-top: 1px solid #c8c7cc; } .three + .row { border-top: 1px solid #c8c7cc; } .three .row { justify-content: center; } .three .row + .row::before { top: 0; bottom: 0; left: 0; right: auto; border-top: 0; border-left: 1px solid #c8c7cc; }
+#say { position: fixed; left: 50%; bottom: 24px; z-index: 2; max-width: 90%; padding: 10px 18px; border-radius: 10px; background: rgba(40,40,40,.94); color: #fff; font-size: 15px; transform: translateX(-50%); }
+#say:empty { display: none; }
+pre { margin: 0; padding: 12px 16px; font: 12px/1.4 Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+:focus-visible { outline: 2px solid #007aff; outline-offset: -2px; }
+</style>
+</head>
+<body>
+<header><div id="left"></div><h1 id="title">Photo Frame</h1><div id="right"></div></header>
+<main id="main"></main>
+<div id="say" role="status"></div>
+<noscript>This page needs JavaScript.</noscript>
+<script>
+'use strict';
+/* The settings of a photo frame, served by the frame itself (docs/remote-control.md).  The same
+   page in both apps: the frame says what it runs on.  Everything shown is put in as text, never as
+   HTML.  The login goes with each request from here; it is no cookie, so no other page can use it. */
+const $ = id => document.getElementById(id), KEY = 'photoframe';
+let login = sessionStorage.getItem(KEY), state, settings, mqtt, last = '', drawn = '', logText = null, held = false;
+
+/* ---- the frame ---- */
+
+let turn = Promise.resolve();           /* one request at a time: an old iPad has enough to do with one */
+function ask(method, path, body) {
+	const now = turn.then(() => send(method, path, body));
+	turn = now.catch(() => {});
+	return now;
+}
+async function send(method, path, body) {
+	const mine = login, stop = new AbortController(), timer = setTimeout(() => stop.abort(), 20000);
+	let r, text;
+	try {
+		r = await fetch('/api/' + path, {method, signal: stop.signal, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer',
+			headers: {Authorization: 'Basic ' + mine}, body: body === undefined ? undefined : JSON.stringify(body)});
+		text = await r.text();
+	} catch (e) {
+		throw new Error('The frame does not answer. It does only while the app is on its screen.');
+	} finally { clearTimeout(timer); }
+	if (r.status === 401 && login === mine) logOut();
+	if (r.ok && path === 'log') return text;
+	let d = {};
+	try { d = JSON.parse(text); } catch (e) { /* no JSON: the code has to do */ }
+	if (!r.ok) throw Object.assign(new Error(r.status === 401 ? 'Wrong user name or password' : sentence(d.error || 'That did not work (' + r.status + ')')), {code: r.status});
+	return d;
+}
+const sentence = s => s.charAt(0).toUpperCase() + s.slice(1);
+
+let sayTimer;
+function say(s, stays) {
+	$('say').textContent = s || '';
+	clearTimeout(sayTimer);
+	if (s && !stays) sayTimer = setTimeout(() => say(''), 5000);
+}
+/* does something, says what went wrong, and shows how it is now */
+async function act(f, done) {
+	try {
+		await f();
+		if (done) say(done);
+	} catch (e) { say(e.message); }
+	await load(true);
+}
+async function load(byHand) {
+	if (!login) return;
+	try {
+		const s = await ask('GET', 'state'), c = await ask('GET', 'settings'), m = await ask('GET', 'mqtt');
+		if (!login) return;
+		if (pending()) return;          /* what is being changed here counts */
+		[state, settings, mqtt] = [s, c, m];
+		if ($('say').dataset.lost) { delete $('say').dataset.lost; say(''); }
+		draw(byHand);
+	} catch (e) {
+		if (!login) return;
+		if (!e.code) $('say').dataset.lost = '1';
+		say(e.message, true);
+	}
+}
+const change = some => act(async () => { settings = await ask('POST', 'settings', some); });
+/* the lists as they are on the frame now, not as they were when this page was drawn */
+const edit = f => act(async () => {
+	const c = await ask('GET', 'settings'), some = f(c);
+	if (some) settings = await ask('POST', 'settings', some);
+});
+
+/* steppers: sent once they stay put, as each press would be a change of its own */
+const waiting = new Map();
+const pending = () => waiting.size > 0;
+function later(key, value) {
+	settings[key] = value;
+	const w = waiting.get(key);
+	if (w) clearTimeout(w);
+	waiting.set(key, setTimeout(() => { waiting.delete(key); change({[key]: value}); }, key === 'limitMB' ? 2500 : 800));
+}
+
+/* ---- building blocks ---- */
+
+function h(tag, props, ...inside) {
+	const e = document.createElement(tag);
+	for (const [k, v] of Object.entries(props || {})) {
+		if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+		else if (k in e && k !== 'list') e[k] = v;
+		else e.setAttribute(k, v);
+	}
+	e.append(...inside.flat(Infinity).filter(x => x != null && x !== false));
+	return e;
+}
+const words = (name, detail, cls) => h('div', {className: 'words ' + (cls || '')}, name, detail && h('small', {}, detail));
+/* o: detail, cls, value, go (opens a page), tap, tick */
+function row(name, o = {}) {
+	const tap = o.go ? () => { location.hash = o.go; } : o.tap;
+	return h(tap ? 'button' : 'div', Object.assign({className: 'row'}, tap && {type: 'button', onclick: tap, disabled: !!o.off}),
+		words(name, o.detail, o.cls), o.value != null && h('span', {className: 'value'}, o.value), o.tick && h('span', {className: 'tick'}, '\u2713'), o.go && h('span', {className: 'more'}, '\u203a'));
+}
+function toggle(name, on, f, detail, go) {
+	const s = h('input', {type: 'checkbox', className: 'switch', checked: on, 'aria-label': name, onchange: () => f(s.checked), onclick: e => e.stopPropagation()});
+	return h('div', {className: 'row taps', onclick: () => { if (go) location.hash = go; else s.click(); }}, words(name, detail), s, go && h('button', {type: 'button', className: 'plain more', 'aria-label': 'Change ' + name}, '\u203a'));
+}
+function stepper(name, key, unit, lo, hi, by, per = 1) {
+	const show = v => { i.value = +(v / per).toFixed(2); u.textContent = unit(v / per); less.disabled = v <= lo * per; more.disabled = v >= hi * per; };
+	const set = v => { v = Math.max(lo, Math.min(hi, v)) * per; later(key, v); show(v); };
+	const now = () => settings[key] / per;
+	const i = h('input', {type: 'number', min: lo, max: hi, step: by, inputMode: 'decimal', 'aria-label': name, onchange: () => {
+		const v = parseFloat(i.value);
+		set(isNaN(v) ? now() : by >= 1 ? Math.round(v) : v);
+	}});
+	const less = h('button', {type: 'button', 'aria-label': name + ': less', onclick: () => set(now() - by)}, '\u2212'), more = h('button', {type: 'button', 'aria-label': name + ': more', onclick: () => set(now() + by)}, '+');
+	const u = h('span');
+	show(settings[key]);
+	return h('div', {className: 'row'}, words(name), h('div', {className: 'step'}, i, u, less, more));
+}
+function clock(name, key) {
+	const two = n => String(n).padStart(2, '0');
+	const i = h('input', {type: 'time', required: true, value: two(Math.floor(settings[key] / 60)) + ':' + two(settings[key] % 60), 'aria-label': name, onchange: () => {
+		const [a, b] = i.value.split(':').map(Number);
+		if (i.value) later(key, a * 60 + b);
+	}});
+	return h('div', {className: 'row'}, words(name), i);
+}
+const field = (name, props) => { const i = h('input', Object.assign({type: 'text', 'aria-label': name, autocapitalize: 'off', spellcheck: false, autocomplete: 'off'}, props)); return [h('div', {className: 'row'}, h('label', {}, name), i), i]; };
+const group = (name, rows, note) => [name && h('h2', {}, name), h('div', {className: name ? 'group' : 'group first'}, rows), note && h('p', {className: 'note'}, note)];
+const plural = (n, s) => n + ' ' + s + (n === 1 ? '' : 's');
+const bytes = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.round(n / 1e6) + ' MB';
+const when = t => new Date(t).toLocaleString(undefined, {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
+const host = u => { try { return new URL(u).hostname; } catch (e) { return u; } };
+const long = s => s >= 172800 ? plural(Math.floor(s / 86400), 'day') : s >= 7200 ? plural(Math.floor(s / 3600), 'hour') : plural(Math.floor(s / 60), 'minute');
+
+/* ---- pages: '' is the first; the others are named in the address, so Back works ---- */
+
+const pages = {
+	''() {
+		const st = state, press = what => () => act(() => ask('POST', what)), android = st.system.startsWith('Android');
+		const device = android ? 'tablet' : 'iPad';
+		const doing = !st.onScreen ? 'Not on screen' : st.night ? 'Black for the night' : !st.photo ? 'No photo yet' : st.paused ? 'Paused' : 'Playing';
+		const pick = h('select', {'aria-label': 'Show for now', onchange: () => { pick.blur(); act(() => ask('POST', 'show', {album: pick.value})); }},
+			st.albums.map(a => h('option', {value: a.id, selected: a.id === st.showing.id}, a.name)));
+		const button = (name, what) => h('button', {type: 'button', className: 'row blue', onclick: press(what)}, name);
+		const status = s => {
+			const x = st.sources.find(y => y.id === s.id);
+			if (!x) return host(s.url);
+			const some = x.listed > x.photos ? x.photos + ' of ' + plural(x.listed, 'photo') + ' here' : plural(x.photos, 'photo') + ' here';
+			return host(s.url) + ' \u00b7 ' + (!s.enabled ? x.photos ? 'Off \u00b7 ' + plural(x.photos, 'photo') + ' kept' : 'Off' : some + ' \u00b7 ' + (x.error || (x.checked ? 'checked ' + when(x.checked) : 'not checked yet')));
+		};
+		const used = st.storage.limit ? bytes(st.storage.used) + ' used of ' + bytes(st.storage.limit) : 'Not measured yet';
+		return ['Photo Frame', [
+			group('Now', [
+				row(st.showing.name, {detail: doing}),
+				h('div', {className: 'three'}, button('Previous', 'previous'), button(st.paused ? 'Resume' : 'Pause', st.paused ? 'resume' : 'pause'), button('Next', 'next')),
+				h('div', {className: 'row'}, words('Show for now'), pick)], 'Until the app restarts, or you pick another default below.'),
+			group('Photo sources', [settings.sources.map(s => toggle(s.name, s.enabled, on => edit(c => {
+				const x = c.sources.find(y => y.id === s.id);
+				if (!x) return null;
+				x.enabled = on;
+				return {sources: c.sources};
+			}), status(s), 'source/' + s.id)), row('Add a source\u2026', {go: 'source/new'})],
+				'The address of an immich-slideshow server, as you would open it in a browser. Tap a source to change or delete it. One that is off is neither shown nor checked.'),
+			group('Album to show', [st.albums.map(a => {
+				const mix = settings.mixes.find(m => m.id === a.id), on = settings.show === a.id;
+				const r = h('div', {className: 'row taps', onclick: () => change({show: a.id})}, h('button', {type: 'button', className: 'words'}, a.name, on && h('small', {}, '\u2713 default')),
+					mix && h('button', {type: 'button', className: 'plain', onclick: e => { e.stopPropagation(); location.hash = 'mix/' + a.id; }}, 'Change'));
+				return r;
+			}), settings.mixes.filter(m => !st.albums.some(a => a.id === m.id)).map(m => row(m.name, {detail: 'All its sources are off', go: 'mix/' + m.id})),
+			settings.sources.length > 0 && row('New mix\u2026', {go: 'mix/new'})], 'The default, also after a restart. A mix combines several.'),
+			group('Storage', [stepper('Limit for saved photos', 'limitMB', v => v ? 'GB' : 'automatic', 0, 1000, 1, 1000),
+				row(st.storage.streaming ? 'Streaming ahead' : 'Whole albums saved', {detail: used})],
+				st.storage.streaming ? 'Your albums are more than fits. The frame keeps an equal part of every album and swaps photos it has shown for new ones. To keep whole albums, raise the limit, or remove the photos of a source.'
+					: '0 is automatic: it uses the free space but leaves 2 GB. Albums that do not fit are streamed ahead: a part of each is kept and replaced as it is shown.'),
+			group('Slideshow', [stepper('Show each photo for', 'seconds', () => 'seconds', 3, 3600, 1), stepper('Crossfade', 'fade', () => 'seconds', 0, 5, 0.5),
+				toggle('Shuffle', settings.shuffle, on => change({shuffle: on}))], 'A photo comes back only after all the others were shown.'),
+			group('New photos', [stepper('Check every', 'syncMinutes', () => 'minutes', 5, 1440, 5), row(st.checking ? 'Checking\u2026' : 'Check now', {cls: 'blue', tap: press('check'), off: st.checking}),
+				toggle('Show \u201cServer offline\u201d', settings.offlineBanner, on => change({offlineBanner: on})),
+				settings.offlineBanner && stepper('After', 'offlineMinutes', () => 'minutes', 0, 1440, 5)], 'Without a server for that long, a red line at the top says so. Saved photos keep playing.'),
+			group('Dark at night', [toggle('Black screen at night', settings.night, on => change({night: on})), clock('From', 'nightStart'), clock('Until', 'nightEnd')]),
+			st.home && group('Staying on screen', toggle('Be the home screen', st.home.on, on => {
+				if (!on && !confirm('No longer be the home screen? The Home button of the tablet then opens ' + (st.home.other || 'another home screen') + '. After somebody leaves the frame, this page answers again only once it is back on the screen.')) return draw(true);
+				act(() => ask('POST', 'home', {on}));
+			}, !st.home.on ? null : st.home.picked ? '\u2713 it is' : 'Not picked in Android yet: press Home on the tablet and pick Photo Frame'), 'As the home screen, the frame opens after a restart, a crash and with the Home button.'),
+			group('Home Assistant', [toggle('Show in Home Assistant', mqtt.on, on => {
+				if (on && !mqtt.host) { location.hash = 'broker'; return; }
+				act(() => ask('POST', 'mqtt', {on}));
+			}, mqtt.status), row('Broker and name\u2026', {detail: !mqtt.host ? null : refused() ? mqtt.host + ' \u00b7 look at its certificate' : mqtt.host, go: 'broker'})],
+				'Shows this frame in Home Assistant through an MQTT broker, with the albums to pick from and buttons to page, pause and check for new photos.'),
+			group('This ' + device, [row('System', {value: st.system}), row('Photo Frame', {value: st.version}), row('Running for', {value: long(st.uptime)}),
+				st.ended && row('Ended before', {value: ({crash: 'It crashed', hang: 'It hung', memory: 'Out of memory', reboot: 'Restart of the ' + device, remote: 'Asked to restart', user: 'Closed by hand', system: 'By the system'}[st.ended.why] || 'Not known') + ', ' + when(st.ended.at)}),
+				row('Log\u2026', {go: 'log'}), row('Restart the app', {cls: 'red', tap: () => { if (confirm('Restart the photo frame app?')) act(() => ask('POST', 'restart'), 'Restarting: it is back in a moment'); }})],
+				'Only on the ' + device + ' itself: ' + (android ? 'opening another app, ' : '') + 'letting the frame stay away, and the switch, user name and token of the remote control. This page could lock you out with them.')]];
+	},
+
+	source(id) {
+		const s = settings.sources.find(x => x.id === id);
+		if (!s && id !== 'new') return null;
+		const [a, name] = field('Name', {value: s ? s.name : '', placeholder: 'Family', autocapitalize: 'words'});
+		const [b, url] = field('Address', {type: 'url', value: s ? s.url : '', placeholder: 'https://photos.example.com/'});
+		const save = async () => {
+			const u = url.value.trim(), d = {url: /^[a-z]+:\/\//i.test(u) ? u : 'https://' + u};
+			if (!u) return say('It needs an address');
+			d.name = name.value.trim() || host(d.url);
+			await saveLists(c => {
+				if (!s) return {sources: [...c.sources, d]};
+				const x = c.sources.find(y => y.id === id);
+				if (!x) throw new Error('This source is gone');
+				Object.assign(x, d);
+				return {sources: c.sources};
+			});
+		};
+		const gone = c => {
+			const mixes = c.mixes.map(m => Object.assign(m, {sources: m.sources.filter(x => x !== id)})).filter(m => m.sources.length);
+			const some = {sources: c.sources.filter(x => x.id !== id), mixes};
+			if (c.show !== 'all' && ![...some.sources, ...mixes].some(x => x.id === c.show)) some.show = 'all';
+			return some;
+		};
+		return [s ? 'Change source' : 'Add a source', [group(null, [a, b], 'The address of an immich-slideshow server, as you would open it in a browser. Another address means other photos: they are loaded anew.'),
+			s && group(null, [row('Switch off and remove its photos', {cls: 'red', tap: () => { if (confirm('Switch \u201c' + s.name + '\u201d off and remove its photos from the frame?')) back(() => ask('POST', 'purge', {source: id})); }}),
+				row('Delete', {cls: 'red', tap: () => { if (confirm('Delete \u201c' + s.name + '\u201d and its photos from the frame?')) saveLists(gone); }})])], save];
+	},
+
+	mix(id) {
+		const m = settings.mixes.find(x => x.id === id);
+		if (!m && id !== 'new') return null;
+		const [a, name] = field('Name', {value: m ? m.name : '', placeholder: 'Everyone', autocapitalize: 'words'});
+		const boxes = settings.sources.map(s => [s, h('input', {type: 'checkbox', className: 'switch', 'aria-label': s.name, checked: !!m && m.sources.includes(s.id), onclick: e => e.stopPropagation()})]);
+		const save = async () => {
+			const on = boxes.filter(x => x[1].checked).map(x => x[0]);
+			if (!on.length) return say('Pick at least one album');
+			const d = {name: name.value.trim() || on.map(s => s.name).join(' + '), sources: on.map(s => s.id)};
+			await saveLists(c => {
+				if (!m) return {mixes: [...c.mixes, d]};
+				const x = c.mixes.find(y => y.id === id);
+				if (!x) throw new Error('This mix is gone');
+				Object.assign(x, d);
+				return {mixes: c.mixes};
+			});
+		};
+		return [m ? 'Change mix' : 'New mix', [group(null, a), group('Albums in this mix', boxes.map(([s, i]) => h('div', {className: 'row taps', onclick: () => i.click()}, words(s.name), i))),
+			m && group(null, row('Delete this mix', {cls: 'red', tap: () => { if (confirm('Delete the mix \u201c' + m.name + '\u201d? Its albums stay.')) saveLists(c => Object.assign({mixes: c.mixes.filter(x => x.id !== id)}, c.show === id && {show: 'all'})); }}))], save];
+	},
+
+	broker() {
+		const [a, address] = field('Broker', {value: mqtt.host, placeholder: '192.0.2.20'}), [b, port] = field('Port', {value: mqtt.port, inputMode: 'numeric'});
+		const [c, user] = field('User name', {value: mqtt.user, placeholder: 'None'}), [d, password] = field('Password', {type: 'password', placeholder: mqtt.passwordSet ? 'Kept. Type to change it' : 'None', autocomplete: 'new-password'});
+		const [e, name] = field('Name', {value: mqtt.name}), [f, prefix] = field('Prefix', {value: mqtt.prefix});
+		const tls = h('input', {type: 'checkbox', className: 'switch', 'aria-label': 'Encrypted (TLS)', checked: mqtt.tls, onclick: x => x.stopPropagation(), onchange: () => { if (port.value === (tls.checked ? '1883' : '8883')) port.value = tls.checked ? 8883 : 1883; }});
+		const save = async () => {
+			const some = {host: address.value.trim(), port: port.value.trim() ? Number(port.value) : tls.checked ? 8883 : 1883, tls: tls.checked, user: user.value.trim(), name: name.value.trim(), prefix: prefix.value.trim()};
+			if (isNaN(some.port)) return say('The port has to be a number');
+			if (password.value) some.password = password.value;
+			/* the frame never sends a password it has to another broker, or without encryption */
+			if (!some.password && some.user && mqtt.passwordSet && (some.host !== mqtt.host || some.port !== mqtt.port || mqtt.tls && !some.tls)) return say('Type the password again: it was for the broker as it was');
+			if (!mqtt.host && some.host) some.on = true;
+			await back(() => ask('POST', 'mqtt', some));
+		};
+		const cert = trust();
+		return ['Home Assistant', [group('MQTT broker', [a, b, h('div', {className: 'row taps', onclick: () => tls.click()}, words('Encrypted (TLS)'), tls), cert && row('Certificate\u2026', {detail: cert, cls: refused() ? 'red' : '', go: 'certificate'})],
+			'Without encryption, whoever can listen in your network can read the password. With it, often on port 8883, the frame has to trust the broker\u2019s certificate, or you accept it here once the broker has shown it.'),
+			group(null, [c, d]), group('In Home Assistant', [e, f], 'The name of this frame, and the discovery prefix. Leave that as it is, unless you changed it in Home Assistant.')], save];
+	},
+
+	certificate() {
+		const x = mqtt.certificate, print = x ? x.fingerprint : mqtt.accepted;
+		if (!print) return null;
+		const accepted = !x || x.trusted === 'accepted', day = t => new Date(t).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'});
+		const flaw = !x ? null : x.subject == null ? 'The frame cannot read what it says.' : [Date.now() > Date.parse(x.until) && 'It has expired.', Date.now() < Date.parse(x.from) && 'It is not valid yet.',
+			!x.forHost && (x.names.length ? 'It is for another address.' : 'It does not say which address it is for, as many home-made ones.'), x.own && 'It vouches for itself.'].filter(Boolean).join(' ');
+		const [p, password] = field('Password', {type: 'password', placeholder: 'of ' + (mqtt.user || ''), autocomplete: 'new-password'}), needs = refused() && mqtt.user && mqtt.passwordSet;
+		return ['Certificate', [x && x.subject != null && group(trust(), [row(x.subject || 'Nobody', {detail: 'Issued to'}), row(x.issuer || 'Nobody', {detail: 'Issued by'}),
+			row(x.names.length ? x.names.join(', ') + (x.more ? ' and ' + x.more + ' more' : '') : 'No address given', {detail: 'Is for'}), row(day(x.from), {detail: 'Valid from'}), row(day(x.until), {detail: 'Valid until'})], flaw),
+			group('SHA-256 fingerprint', row(print.toUpperCase().match(/../g).join(':'), {cls: 'mono'}), refused() ? 'Whoever pretends to be your broker has another fingerprint. Compare it with the one on the broker, and only then trust it below.' : null),
+			refused() && group(null, [needs && p, row('Trust this certificate', {cls: 'blue', tap: () => {
+				if (needs && !password.value) return say('Type the broker\u2019s password again: the frame gives the one it has to no new certificate');
+				back(() => ask('POST', 'mqtt', Object.assign({accepted: print}, password.value && {password: password.value})));
+			}})], 'Only exactly this one is trusted, also when it has expired or is for another address.'),
+			accepted && group(null, row('Stop trusting it', {cls: 'red', tap: () => back(() => ask('POST', 'mqtt', {accepted: null}))}))]];
+	},
+
+	log() {
+		if (logText == null) ask('GET', 'log').then(t => { logText = t || 'Empty'; draw(true); scrollTo(0, document.body.scrollHeight); }, e => say(e.message));
+		return ['Log', [h('div', {className: 'group first'}, h('pre', {}, logText == null ? 'Loading\u2026' : logText))]];
+	}
+};
+
+const refused = () => !!mqtt.tls && !!mqtt.certificate && mqtt.certificate.trusted == null;
+function trust() {
+	const x = mqtt.certificate;
+	if (!mqtt.tls) return null;
+	if (refused()) return mqtt.accepted ? 'It has changed, and the new one is not trusted' : 'Not trusted by the frame';
+	if (!x) return mqtt.accepted ? 'You accepted one, which the broker did not show yet' : null;
+	return x.trusted === 'system' ? 'Trusted by the frame' : 'Trusted, because you accepted it';
+}
+
+/* saves, and goes back when that worked */
+async function back(f) {
+	try { await f(); } catch (e) { return say(e.message); }
+	logText = null;
+	location.hash = location.hash.startsWith('#certificate') ? 'broker' : '';
+	await load();
+}
+const saveLists = f => back(async () => { const some = f(await ask('GET', 'settings')); settings = await ask('POST', 'settings', some); });
+
+/* ---- drawing ---- */
+
+const here = () => location.hash.slice(1).split('/').map(decodeURIComponent);
+function draw(anyway) {
+	if (!login) return drawLogin();
+	if (!mqtt) { $('main').replaceChildren(h('p', {className: 'note center'}, 'Loading\u2026')); return; }
+	const [page, id] = here(), at = location.hash, news = JSON.stringify([state, settings, mqtt]);
+	const same = at === last;
+	const focus = document.activeElement, what = e => e.tagName + (e.getAttribute('aria-label') || e.textContent);
+	/* a page with fields stays as it is while somebody fills it in; and nothing moves under a finger */
+	if (same && !anyway && (news === drawn || page || held)) return;
+	if (same && !page && /^(INPUT|SELECT)$/.test(focus.tagName) && focus.type !== 'checkbox') return;
+	const p = Object.hasOwn(pages, page) ? pages[page](id) : null;
+	if (!p) { location.hash = ''; return; }
+	const [title, inside, save] = p, y = scrollY;
+	$('title').textContent = document.title = title;
+	$('left').replaceChildren(...page ? [h('button', {type: 'button', className: 'plain', onclick: () => { logText = null; location.hash = page === 'certificate' ? 'broker' : ''; }}, '\u2039 Back')] : []);
+	$('right').replaceChildren(save ? h('button', {type: 'button', className: 'plain strong', onclick: save}, 'Save') : page ? '' : h('button', {type: 'button', className: 'plain', onclick: () => logOut(true)}, 'Log out'));
+	const form = h('form', {onsubmit: e => { e.preventDefault(); if (save) save(); }}, [inside].flat(3).filter(Boolean));
+	if (save) form.append(h('input', {type: 'submit', hidden: true}));
+	$('main').replaceChildren(form);
+	if (same) {
+		scrollTo(0, y);
+		if (focus !== document.body) [...form.elements].find(e => what(e) === what(focus))?.focus({preventScroll: true});
+	} else scrollTo(0, page ? 0 : top_);
+	last = at; drawn = news;
+}
+let top_ = 0;                            /* where the first page was */
+addEventListener('hashchange', () => draw(true));
+addEventListener('scroll', () => { if (last === location.hash && !here()[0]) top_ = scrollY; }, {passive: true});
+addEventListener('pointerdown', () => { held = true; });
+for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => setTimeout(() => { held = false; }, 300));
+
+function drawLogin(why) {
+	const [a, user] = field('User name', {name: 'username', id: 'username', autocomplete: 'username', value: 'photoframe'}), [b, password] = field('Password', {type: 'password', name: 'password', id: 'password', autocomplete: 'current-password', placeholder: 'The token'});
+	const go = h('button', {type: 'submit', className: 'row blue'}, h('span', {className: 'words center'}, 'Log in'));
+	$('title').textContent = document.title = 'Photo Frame'; $('left').replaceChildren(); $('right').replaceChildren(); last = null;
+	$('main').replaceChildren(h('form', {onsubmit: async e => {
+		e.preventDefault();
+		go.disabled = true; say('');
+		try {
+			login = btoa(user.value.trim() + ':' + password.value.trim());
+			state = await ask('GET', 'state');
+			sessionStorage.setItem(KEY, login);
+			await load();
+		} catch (x) {
+			login = null; state = null; go.disabled = false;
+			say(x.name === 'InvalidCharacterError' ? 'Wrong user name or password' : x.message);
+		}
+	}}, group('Log in', [a, b]), group(null, go), h('p', {className: 'note'}, why || 'User name and token are on the frame: Settings, Remote control. The token is the password.')));
+}
+function logOut(byHand) {
+	login = null; state = settings = mqtt = null; logText = null; drawn = '';
+	sessionStorage.removeItem(KEY);
+	for (const t of waiting.values()) clearTimeout(t);
+	waiting.clear();
+	if (byHand) { history.replaceState(null, '', location.pathname); say(''); }
+	if (!$('password')) drawLogin();
+}
+
+let ticks = 0;                          /* every 10 seconds, and every 2 while photos come in */
+setInterval(() => { if (++ticks % 5 && !(state && state.checking)) return; if (!document.hidden && login && !$('password')) load(); }, 2000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && login && !$('password')) load(); });
+draw();
+load();
+</script>
+</body>
+</html>

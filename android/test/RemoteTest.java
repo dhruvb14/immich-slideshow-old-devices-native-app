@@ -20,7 +20,7 @@ public class RemoteTest {
         public Map<String, Object> state() {
             Map<String, Object> d = new LinkedHashMap<>(), p = new HashMap<>();
             d.put("version", "1.2.3"); d.put("system", "Test 1"); d.put("started", Store.iso(1e9)); d.put("uptime", 5); d.put("ended", null);
-            d.put("onScreen", true); d.put("paused", paused); d.put("night", false);
+            d.put("home", null); d.put("onScreen", true); d.put("paused", paused); d.put("night", false);
             p.put("id", String.format("photo-%03d", photo)); p.put("source", "x");
             d.put("photo", p);
             return d;
@@ -36,6 +36,7 @@ public class RemoteTest {
             return null;
         }
         public String cannotRestart() { return stuck ? "it would not come back" : null; }
+        public String beHome(boolean on) { return "no home screen to choose"; }
         public void restart() { say("restart"); }
     };
 
@@ -74,6 +75,10 @@ public class RemoteTest {
         case "mqtt": say(Json.write(mqtt.settings()).replace("\n", " ")); return;
         case "token": say(remote.token() == null ? "none" : remote.token()); return;
         case "pin": say(remote.pin() == null ? "none" : remote.pin()); return;
+        }
+        if (l.startsWith("user ")) {
+            say(remote.rename(l.substring(5)) ? "ok" : "no");
+            return;
         }
         if (l.startsWith("certs ")) {
             say(Json.write(certs(l.substring(6))).replace("\n", " "));

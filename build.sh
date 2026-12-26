@@ -23,6 +23,6 @@ for f in src/*.m; do
 	OBJS="$OBJS $o"
 done
 clang $LD $OBJS stubs/*.tbd -o $APP/ImmichFrame 2>/dev/null
-cp pkg/icon.png pkg/icon@2x.png $APP/
+cp pkg/icon.png pkg/icon@2x.png web/page.html $APP/
 sed "s/>VERSION</>$(cat VERSION)</" pkg/Info.plist > $APP/Info.plist
 echo "ok: $APP $(stat -f%z $APP/ImmichFrame) bytes"

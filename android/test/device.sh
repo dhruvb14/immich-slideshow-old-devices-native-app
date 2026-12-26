@@ -224,6 +224,10 @@ ok "three quick presses are three photos" '[ -n "$first" ] && [ "$last" != "$fir
 ok "none before the first" "api POST previous | grep 'no photo before' >/dev/null"
 api POST settings -d '{"fade": 0}' >/dev/null; sleep 3
 ok "nothing without the token" '[ "$(T=wrong; api GET state | grep -c version)" = 0 ]'
+ok "serves the web page" "curl -sk -m 15 https://127.0.0.1:$F/ | cmp -s - web/page.html"
+api POST home -d '{"on": true}' >/dev/null; ok "the home screen, switched on from there" "api GET state | tr -d ' \n' | grep '\"home\":{\"on\":true' >/dev/null"
+api POST home -d '{"on": false}' >/dev/null; ok "and off" "api GET state | tr -d ' \n' | grep '\"home\":{\"on\":false' >/dev/null"
+ok "still on screen" "api GET state | tr -d ' \n' | grep '\"onScreen\":true' >/dev/null"
 M=$OUT/mqtt BROKERS=; trap 'kill $SRV $BROKERS 2>/dev/null' EXIT
 broker() {      # broker FILE [CERTIFICATE KEY]: starts one, and says its port
 	rm -f "$1" "$1".*; python3 test/broker.py "$@" > /dev/null 2>&1 & BROKERS="$BROKERS $!"

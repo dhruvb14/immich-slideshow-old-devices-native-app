@@ -1,12 +1,29 @@
 # Remote control
 
-Two ways to see what a frame shows and change it, the same on iPad and Android. Each has its
-own switch in Settings and is **off unless you switch it on**; while it is off nothing
-listens, connects or runs.
+Three ways to see what a frame shows and change it, the same on iPad and Android. Each has its
+own switch in Settings (the first two share one) and is **off unless you switch it on**; while
+it is off nothing listens, connects or runs.
 
+- **[Web page](#web-page)**: the frame's settings in the browser of a computer or a phone.
 - **[HTTPS](#https)**: a script, or any program that can send a web request, asks the frame.
 - **[Home Assistant](#home-assistant)**: the frame connects to your MQTT broker and appears
   in Home Assistant by itself.
+
+## Web page
+
+Switch it on [as below](#switch-it-on), then open the **address** in a browser: Settings as on
+the frame itself, with buttons to page, pause and restart. The frame serves the page itself,
+nothing comes from the internet, and it knows whether it is an iPad or an Android tablet.
+
+- **The browser warns** the first time, as the frame [vouches for itself](#encrypted-with-the-frames-own-key).
+  Choose to continue: under *Advanced* in Chrome, under *Show Details* in Safari.
+- **User name** is `photoframe`, or what you set in *Settings > Remote control*. No other is let in.
+  **Password** is the token. It is an ordinary login form, so a password manager can fill it in.
+- The browser keeps the login until you log out or close the tab. It is no cookie, and the frame
+  answers no other web page, so a page you visit cannot use it.
+- **Only on the frame itself**, as they could lock you out: opening another app, letting the frame
+  stay away, and the remote control's own switch, user name and token. Android's *Be the home
+  screen* can be switched on and off; which home screen it uses is picked on the tablet.
 
 ## HTTPS
 
@@ -23,6 +40,7 @@ its key, which takes a moment. Then it shows:
 | | |
 |---|---|
 | **Address** | such as `https://192.0.2.10:8181`. The port is always 8181. Reserve the address in your router, so that it stays |
+| **User name** | for the [web page](#web-page); programs need only the token |
 | **Token** | the password for all of this, made on the device. **New token...** replaces it, and the old one no longer works |
 | **Key of this device** | how a program recognizes this frame, see below |
 
@@ -76,6 +94,8 @@ one curl sends nothing.
 | `POST` | `/api/pause`, `/api/resume` | stay on this photo, go on |
 | `POST` | `/api/show` | another album or mix for now, by name or id: `{"album": "Everyone"}`; `{"album": null}` for the default |
 | `POST` | `/api/check` | look for new photos now |
+| `POST` | `/api/purge` | switch a source off and remove its photos: `{"source": "its id"}` |
+| `POST` | `/api/home` | Android: be the home screen or not, `{"on": false}`; refused with 409 on an iPad |
 | `POST` | `/api/restart` | restart the app, not the device; refused while the frame stays away, as nothing would open it again |
 | `GET`, `POST` | `/api/mqtt` | the settings for [Home Assistant](#home-assistant), as below |
 | `GET` | `/api/log` | `app.log` as text, the last 512 KB |
@@ -86,8 +106,8 @@ for. What did not says why: `{"error": "there are no photos yet"}`.
 | | |
 |---|---|
 | 400 | something is wrong with the request, and nothing was changed |
-| 401 | the token is missing, or wrong; a wrong one is answered after 2 seconds |
-| 403 | it came from a web page |
+| 401 | the token is missing, or it or the user name is wrong; a wrong one is answered after 2 seconds |
+| 403 | it came from another web page than the frame's own |
 | 404, 405 | there is no such path; it needs the other method |
 | 409 | not possible now, such as `next` while the screen is black for the night |
 | 413, 431 | more than 64 KB, or 8 KB of headers |
@@ -112,6 +132,7 @@ wait: during a crossfade it does nothing.
 {
   "version": "1.2.0",
   "system": "iOS 9.3.5",
+  "home": null,
   "started": "2026-12-24T18:00:00Z",
   "uptime": 5400,
   "ended": {"why": "hang", "at": "2026-12-24T17:58:55Z", "detail": null},
@@ -133,6 +154,8 @@ wait: during a crossfade it does nothing.
   `hang`, `memory` (the system needed it), `reboot`, `remote` (asked to here), `user`,
   `system` or `unknown`. **Android** knows most from version 11 on. **iOS** knows from the
   background job and its own crash reports.
+- `home`: Android only, `{"on": true, "picked": true, "other": "Launcher"}`: whether the app offers
+  itself as the home screen, whether it is the one picked in Android, and which one opens without it.
 - `night`: the screen is black. `onScreen`: the frame is what the device shows.
 - `albums`: what `show` accepts.
 - `storage` in bytes; `streaming`: the albums do not fit and are
@@ -173,7 +196,7 @@ wrong, none is changed.
 - `nightStart` and `nightEnd` are minutes after midnight: 1320 is 22:00.
 - `limitMB`: 0 is automatic.
 
-The switch for this remote control and its token are not in here: neither can be read or
+The switch for this remote control, its user name and its token are not in here: none can be read or
 changed over the network.
 
 #### Home Assistant's settings
