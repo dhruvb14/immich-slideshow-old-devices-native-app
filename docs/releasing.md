@@ -3,7 +3,8 @@
 Both apps have the version in the file `VERSION`, such as `1.2.3`. On Android it
 is also the version code 10203, so each part stays below 100.
 
-1. Change `VERSION` in a pull request and merge it.
+1. Try the new version on a real iPad and Android device, and see that no issue *UI tests
+   fail on main* is open. Change `VERSION` in a pull request and merge it.
 2. On GitHub: **Releases**, **Draft a new release**.
 3. **Choose a tag**: type `v` and the version, such as `v1.2.3`, and pick **Create new
    tag on publish**. The target is `main`.

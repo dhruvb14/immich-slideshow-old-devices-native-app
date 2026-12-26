@@ -1,0 +1,144 @@
+# The apps in a simulator and in emulators: every screen compared with its picture, touch, and
+# that they come back after a crash or a restart.  Slow, and GitHub's machines fail now and then,
+# so not for every push but
+#   every night on main     a failure opens an issue, which closes when they pass again
+#   by hand                 Actions, UI tests, Run workflow; such as before a release
+#   in a pull request       when it gets the label "ui-tests"; changed pictures are added to it
+name: UI tests
+on:
+  schedule:
+    - cron: '23 8 * * *'
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  # Changed pictures are a failure, except where the job "pictures" can add them: in a pull
+  # request, unless it is from a fork, where GitHub does not let it push.
+  PICTURES: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+jobs:
+  # Which app can the change affect?  The jobs of the other one are skipped.
+  affects:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'ui-tests'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      ipad: ${{ steps.it.outputs.ipad }}
+      android: ${{ steps.it.outputs.android }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 2        # the commit before is main without the change
+      - id: it
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then git diff --name-only --no-renames HEAD^1 HEAD; else echo everything; fi \
+            | .github/affects.sh | tee -a "$GITHUB_OUTPUT"
+
+  ipad:
+    needs: affects
+    if: needs.affects.outputs.ipad == 'true'
+    runs-on: macos-15-intel     # the ARM ones (macos-15) are often all taken
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: .github/screens.sh ios test/screens.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: "!cancelled()"
+        with:
+          name: screens-ios
+          path: build/screens
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: "!cancelled()"
+        with:
+          name: pictures-ios
+          path: build/changed
+          if-no-files-found: ignore
+
+  device:
+    needs: affects
+    if: needs.affects.outputs.android == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [21, 23, 25, 26, 29, 31, 34, 36]    # Android 5.0, 6, 7.1, 8, 10, 12, 14, 16; as in android/test/versions
+        what: [screens, staying]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: android/build.sh
+      - name: Let the emulator use the processor's virtual machines
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Get Android ${{ matrix.api }}
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "system-images;android-${{ matrix.api }};default;x86_64" > /dev/null
+      - run: android/test/emulator.sh ${{ matrix.api }}
+      - run: .github/screens.sh android-${{ matrix.api }} android/test/device.sh ${{ matrix.what }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && matrix.what == 'screens'
+        with:
+          name: screens-android-${{ matrix.api }}
+          path: build/android/screens-${{ matrix.api }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: "!cancelled()"
+        with:
+          name: pictures-android-${{ matrix.api }}${{ matrix.what == 'staying' && '-staying' || '' }}
+          path: build/changed
+          if-no-files-found: ignore
+
+  # Adds the changed pictures to the pull request, and says so there.  Those of a device
+  # whose tests failed are not among them.  Only this job may write.
+  pictures:
+    needs: [affects, ipad, device]
+    if: >-
+      !cancelled() && needs.affects.result == 'success' && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read             # what the other jobs made
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: ${{ github.head_ref }}
+      TESTED: ${{ github.event.pull_request.head.sha }}
+      PR: ${{ github.event.number }}
+      RESULT: ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'failure' || 'success' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: |
+          mkdir "$RUNNER_TEMP/changed"
+          names=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" -q '.artifacts[].name | select(startswith("pictures-"))')
+          for name in $names; do
+            gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "$name" -D "$RUNNER_TEMP/changed"
+          done
+      - run: .github/pictures.sh "$RUNNER_TEMP/changed"
+      - name: Take the label off, so that it can be put on again
+        if: "!cancelled()"
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/ui-tests" --silent || true
+
+  # One issue for as long as they fail
+  report:
+    needs: [affects, ipad, device]
+    if: "!cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RESULT: ${{ needs.affects.result == 'success' && needs.ipad.result == 'success' && needs.device.result == 'success' && 'success' || 'failure' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: .github/report.sh

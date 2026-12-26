@@ -18,7 +18,14 @@ place to find out. This includes the screenshot tests.
   pictures (`update`) without having looked at them.
 - A missing Android image: `sdkmanager "system-images;android-API;default;arm64-v8a"`
   (`x86_64` on an Intel computer). `android/test/versions` lists the ones needed; keep
-  it the same as in `.github/workflows/tests.yml`.
+  it the same as in `.github/workflows/ui.yml`.
+
+## The UI tests run at night
+
+Pull requests run the unit tests and build both apps. The simulator and the emulators run
+every night on `main`; when they fail, the issue "UI tests fail on main" opens: see to it
+first. When a change is meant to alter a screen, give its pull request the label
+`ui-tests` once it is ready: that runs them there, and adds the new pictures.
 
 ## When GitHub adds screenshots to a pull request
 
