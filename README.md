@@ -13,8 +13,7 @@ restart. The same app, with the same screens and settings, for two systems:
 
 | | iPad | Android |
 |---|---|---|
-| **Works on** | iPad 2 with iOS 9.0 to 9.3.6 | Android 5.0 and newer, also the Go edition, any processor |
-| **Tested on** | iOS 9.3.5 (Wi-Fi model, iPad2,1, A1395); the others should work the same | a tablet with Android 14 Go, and emulators with Android 5.0, 6, 7.1, 8.0, 10, 12, 14 and 16 |
+| **Works on** | iPad 2 with iOS 9.0 to 9.3.6 (tried on 9.3.5) | Android 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 and 16, also the Go edition, any processor |
 | **Needs** | a [jailbreak](#part-1-jailbreak-the-ipad), once | nothing special, no root |
 | **Get it** | [download](#download), or build it on a Mac | [download](#download), or build it on a Mac or Linux |
 
