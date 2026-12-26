@@ -366,7 +366,7 @@ only takes updates with the same key.
 
 In the app: **Settings > Be the home screen**, and pick Photo Frame in the list
 Android shows. The frame then opens after a restart, after a crash and with the Home
-button. To get the usual home screen back, switch it off again.
+button. To get the usual home screen back: **Go back to Android's home screen**, same place.
 
 - **Android 10 and newer:** do this. After a restart, or once you have left it, the app
   may not open itself any other way.
@@ -458,6 +458,9 @@ broker, and it appears there as a device. Both: [docs/remote-control.md](docs/re
   minutes. For longer, tap **Stay away for 30 minutes** in Settings first.
 - **Android, as the home screen:** Settings > **Open another app...** The Home button
   brings the frame back.
+- **Android, back to the usual home screen:** Settings > **Go back to Android's home
+  screen**. It opens at once, and the Home button leads there again. On Android 5 to 9
+  the frame still comes back after 5 minutes.
 
 **Every feature in detail:** [docs/features.md](docs/features.md)
 

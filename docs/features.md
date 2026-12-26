@@ -117,6 +117,11 @@ crash, within 2 minutes when Android ended it, and 5 minutes after it was left. 
 hang ends after 60 seconds. After 5 crashes in a row, each within a minute of the
 one before, it stops being the home screen, so that the device stays usable.
 
+While it is the home screen, **Go back to Android's home screen** in Settings ends
+that and opens the other one at once, by the name Android's own list has for it. With
+several others that is the one used before Photo Frame, or Android asks when this is not
+known. *Open another app...* starts with the other home screens, to see one just once.
+
 ## Remote control
 
 *Settings > Remote control*, off unless you switch it on. Other devices in the home network
