@@ -57,6 +57,7 @@ same() { java android/test/ShotDiff.java "$OUT/$1.png" "$OUT/$2.png" "$OUT/x.png
 pid() { { sh_ ps -A 2>/dev/null; sh_ ps; } | awk "/$PKG/ && !p {p = \$2} END {print p}"; }
 calm() { ok "no crash so far" "! sh_ cat /data/data/$PKG/files/app.log | grep -A3 crashed"; }
 top() { sh_ dumpsys activity activities | grep -E "mFocusedActivity|mResumedActivity|topResumedActivity|ResumedActivity:"; }
+others() { sh_ cat /data/data/$PKG/files/app.log | awk '/crashed:/ {n = /on purpose/ ? 0 : 30} n-- > 0 {print; bad = 1} END {exit bad}'; }
 front() { top | grep "${1:-$PKG}/" >/dev/null; }
 within() { local i; for i in $(seq "$1"); do if front && [ "$(pid)" != "${2:-}" ]; then echo "     ($i s)"; return 0; fi; sleep 1; done; return 1; }
 at() {          # at TEXT [switch]: where the last thing is that starts with it, or the switch after it
@@ -148,7 +149,7 @@ if [ "${1:-}" = staying ]; then
 	be_home; open --es panel staying; sleep 2; tap "Open another app"; tap "Other Home"; ok "another one, just once" "front org.example.launcher"
 	key 3; ok "and Home is still the frame" front
 	open --es panel staying; sleep 2; tap "Go back to Android"; ok "two others: the button goes to the one used before" "front $own"
-	ok "no other crash" "! sh_ cat /data/data/$PKG/files/app.log | grep -A30 'crashed: .*[^e]$'"
+	ok "no other crash" others
 	be_home; sh_ pm clear $PKG >/dev/null
 	open --es panel staying; sleep 2; tap "Go back to Android"; ok "two others, none remembered: Android asks" "front android"
 	key 3; sh_ pm uninstall org.example.launcher >/dev/null
