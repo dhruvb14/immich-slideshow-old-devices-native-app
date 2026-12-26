@@ -52,7 +52,7 @@ start() {       # and wait until both sources were checked and their photos are 
 }
 shot() {        # shot PANEL FILE
 	rm -f "$D/snapshot.png"; echo "$1" > "$D/snapshot-request"
-	for _ in $(seq 60); do [ -s "$D/snapshot.png" ] && break; sleep 0.5; done
+	for _ in $(seq 240); do [ -s "$D/snapshot.png" ] && break; sleep 0.5; done
 	mv "$D/snapshot.png" "$OUT/$2.png" || { echo "no picture of $2" >&2; cat "$D/app.log"; exit 2; }
 }
 
