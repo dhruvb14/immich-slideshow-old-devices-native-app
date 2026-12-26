@@ -595,6 +595,7 @@ static UIImage *trimmed(UIImage *raw)
 	return @{@"version": [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"",
 		 @"system": [@"iOS " stringByAppendingString:[UIDevice currentDevice].systemVersion],
 		 @"started": iso(_started), @"uptime": @(floor([NSProcessInfo processInfo].systemUptime - _startedUp)), @"ended": ended ?: [NSNull null],
+		 @"home": [NSNull null],
 		 @"onScreen": _running ? @YES : @NO, @"paused": _paused ? @YES : @NO, @"night": _asleep ? @YES : @NO,
 		 @"photo": p.count > 3 ? @{@"id": [p.lastObject stringByDeletingPathExtension], @"source": sid} : [NSNull null]};
 }
@@ -634,6 +635,8 @@ static UIImage *trimmed(UIImage *raw)
 	}
 	return nil;
 }
+
+- (NSString *)beHome:(BOOL)on { return @"an iPad has no home screen to choose"; }
 
 /* the background job opens the app again, unless it was told to wait */
 - (NSString *)cannotRestart

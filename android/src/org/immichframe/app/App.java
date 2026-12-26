@@ -46,6 +46,12 @@ public class App extends Application implements Remote.Frame {
         d.put("started", Store.iso(started));
         d.put("uptime", (SystemClock.elapsedRealtime() - startedUp) / 1000);
         d.put("ended", ended);
+        Map<String, Object> home = new LinkedHashMap<>();        /* picked: also in Android; other: which one opens without it */
+        android.content.pm.ResolveInfo other = Keeper.launcher(this);
+        home.put("on", Keeper.homeEnabled(this));
+        home.put("picked", Keeper.isHome(this));
+        home.put("other", other == null ? null : Keeper.name(this, other));
+        d.put("home", home);
         d.put("onScreen", false);
         d.put("paused", false);
         d.put("night", false);
@@ -67,6 +73,15 @@ public class App extends Application implements Remote.Frame {
                 : Keeper.awayUntil(this) != 0 ? "the frame was told to stay away, and would not come back by itself"
                 : Keeper.canOpenItself() ? null
                 : "this version of Android does not let the app open itself again, as it is not the home screen";
+    }
+
+    /* Android's own question about it is not opened from here: the frame would leave the screen, and the remote control with it */
+    @Override public String beHome(boolean on) {
+        Keeper.enableHome(this, on);
+        if (on)
+            Keeper.comeBack(this);
+        store.log("remote control: " + (on ? "to be the home screen" : "no longer the home screen"));
+        return screen == null ? null : screen.press("settings");
     }
 
     @Override public void restart() {

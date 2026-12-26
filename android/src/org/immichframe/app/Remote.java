@@ -36,6 +36,8 @@ final class Remote {
     private static final String LETTERS = "abcdefghjkmnpqrstuvwxyz23456789";
     private static final String TOKEN = "([" + LETTERS + "]{4}-){6}[" + LETTERS + "]{4}";       /* 138 bits */
 
+    private static final String USER = "[A-Za-z0-9._-]{1,32}";
+
     /** The slideshow; all of it is called on the main thread. */
     interface Frame {
         Map<String, Object> state();
@@ -43,6 +45,7 @@ final class Remote {
         String press(String button);
         String cannotRestart();         /* why the app could not open again; null when it can */
         void restart();
+        String beHome(boolean on);      /* the home screen of the device; null, or why not */
     }
 
     Mqtt mqtt;                  /* whose settings can be read and changed here too */
@@ -54,7 +57,7 @@ final class Remote {
     private final List<Connection> open = new ArrayList<>();    /* oldest first; guards itself */
     private ScheduledThreadPoolExecutor timer;
     private volatile ServerSocket server;
-    private volatile String token;
+    private volatile String token, user = "photoframe";
     private boolean on, making, broken;
     private String problem, key = "", cert = "";        /* as in the file */
     private Identity identity;          /* while it is on */
@@ -70,6 +73,9 @@ final class Remote {
         if (t instanceof String && ((String) t).matches(TOKEN)) {
             token = (String) t;
             on = Boolean.TRUE.equals(((Map<?, ?>) o).get("on"));
+            Object u = ((Map<?, ?>) o).get("user");
+            if (u instanceof String && ((String) u).matches(USER))
+                user = (String) u;
             key = String.valueOf(((Map<?, ?>) o).get("key"));
             cert = String.valueOf(((Map<?, ?>) o).get("cert"));
         }
@@ -80,6 +86,17 @@ final class Remote {
 
     boolean on() { return on; }
     String token() { return token; }
+    /** who may log in on the web page, with the token as the password */
+    String user() { return user; }
+    /** false: 1 to 32 letters, digits, ., - and _ are needed */
+    boolean rename(String s) {
+        if (!s.matches(USER))
+            return false;
+        user = s;
+        if (token != null)
+            save();
+        return true;
+    }
     /** null when all is well */
     String problem() { return !on ? null : making ? "Preparing the key\u2026" : problem; }
     /** of this device's key, which is made when it is first switched on; null until it is there */
@@ -121,6 +138,7 @@ final class Remote {
         Map<String, Object> d = new LinkedHashMap<>();
         d.put("on", on);
         d.put("token", token);
+        d.put("user", user);
         d.put("key", key);
         d.put("cert", cert);
         if (!Store.write(file, Json.write(d).getBytes(UTF8)))
@@ -393,6 +411,19 @@ final class Remote {
         }
     }
 
+    /* the web page, web/page.html: the same for everybody, and without a login of any use to nobody */
+    private static Answer page() throws IOException, Answer {
+        try (InputStream in = Remote.class.getResourceAsStream("/page.html")) {
+            if (in == null)
+                throw new Answer(404, "there is no such path");
+            ByteArrayOutputStream b = new ByteArrayOutputStream();
+            byte[] some = new byte[8192];
+            for (int n; (n = in.read(some)) > 0; )
+                b.write(some, 0, n);
+            return new Answer(200, "text/html", b.toByteArray(), "Content-Security-Policy: frame-ancestors 'none'\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n");
+        }
+    }
+
     /* in the same time however much of it is right */
     static boolean same(String given, String token) {
         int bad = given.length() ^ token.length();
@@ -434,16 +465,21 @@ final class Remote {
             if (colon < 0 || !l.matches("[!-~]+:[\\t -~\\x80-\\xff]*") || h.put(l.substring(0, colon).toLowerCase(Locale.US), l.substring(colon + 1).trim()) != null)
                 throw new Answer(400, "that is no HTTP request");
         }
-        if (h.containsKey("origin"))    /* a web page, in the browser of somebody at home */
-            throw new Answer(403, "not from a web page");
+        /* another web page, in the browser of somebody at home */
+        if (h.containsKey("origin") && !h.get("origin").equalsIgnoreCase("https://" + h.get("host")))
+            throw new Answer(403, "not from another web page");
+        if (first[0].equals("GET") && first[1].equals("/"))
+            return page();
         String given = h.get("authorization"), ask = "WWW-Authenticate: Bearer\r\n";
         if (given == null)
             throw new Answer(401, "needs the header Authorization: Bearer TOKEN", ask);
-        if (!given.regionMatches(true, 0, "Bearer ", 0, 7) || !same(given.substring(7).trim(), token)) {
+        /* Basic: the web page's login; asking for it would open the browser's own */
+        if (!(given.regionMatches(true, 0, "Bearer ", 0, 7) && same(given.substring(7).trim(), token)
+                || given.regionMatches(true, 0, "Basic ", 0, 6) && same(given.substring(6).trim(), Identity.base64((user + ":" + token).getBytes(UTF8))))) {
             synchronized (open) { c.stage = WRONG; }
             c.endIn(TIME);
             try { Thread.sleep(WRONG_TIME * 1000); } catch (InterruptedException e) { throw new IOException(); }
-            throw new Answer(401, "wrong token", ask);
+            throw new Answer(401, "wrong token or user name", ask);
         }
         synchronized (open) { c.stage = GOOD; }
 
@@ -452,7 +488,7 @@ final class Remote {
         if (path.contains("?"))
             throw new Answer(400, "nothing can be given in the address");
         String may = path.matches("/api/(settings|mqtt)") ? "GET, POST" : path.matches("/api/(state|log)") ? "GET"
-                : path.matches("/api/(next|previous|pause|resume|show|check|restart)") ? "POST" : null;
+                : path.matches("/api/(next|previous|pause|resume|show|check|restart|purge|home)") ? "POST" : null;
         if (may == null)
             throw new Answer(404, "there is no such path");
         if (!Arrays.asList(may.split(", ")).contains(first[0]))
@@ -585,6 +621,26 @@ final class Remote {
                     return new Answer(400, "there is no such album or mix, or it is off");
                 return done(showAlbum(store, frame, to));
             });
+        }
+        if (what.equals("purge")) {
+            final Map<String, Object> d = json(body);
+            if (d.size() != 1 || !(d.get("source") instanceof String))
+                throw new Answer(400, "needs {\"source\": \"its id\"}");
+            return onMain(s, () -> {
+                for (Store.Source x : store.sources)
+                    if (x.id.equals(d.get("source"))) {
+                        store.purge(x);
+                        store.log("remote control: photos removed");
+                        return done(frame.press("settings"));
+                    }
+                return new Answer(400, "there is no such source");
+            });
+        }
+        if (what.equals("home")) {
+            final Map<String, Object> d = json(body);
+            if (d.size() != 1 || !(d.get("on") instanceof Boolean))
+                throw new Answer(400, "needs {\"on\": true} or false");
+            return onMain(s, () -> done(frame.beHome((Boolean) d.get("on"))));
         }
         if (what.equals("restart"))
             return onMain(s, () -> {

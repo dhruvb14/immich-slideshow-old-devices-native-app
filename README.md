@@ -32,7 +32,7 @@ restart. The same app, with the same screens and settings, for two systems:
 - Storage limit: albums that do not fit are streamed ahead, thousands of photos deep
 - Says so when a server has been away for 15 minutes, unless you turn that off
 - Slide time, crossfade, shuffle, and a black screen at night
-- [Remote control](docs/remote-control.md) from Home Assistant, or over HTTPS for scripts; off unless switched on
+- [Remote control](docs/remote-control.md) from a web page, from Home Assistant, or over HTTPS for scripts; off unless switched on
 - Portrait and landscape: photos for both are downloaded up front, so turning the
   device needs no server
 
@@ -508,6 +508,7 @@ broker, and it appears there as a device. Both: [docs/remote-control.md](docs/re
 | **iPad** (Objective-C, C) | |
 | `src/Store.m` | settings, cache, syncing |
 | `src/main.m`, `src/Settings.m` | slideshow, settings screen |
+| `web/page.html` | the web page both apps serve |
 | `src/Remote.m`, `src/Tls.m` | [remote control](docs/remote-control.md), its key and encryption |
 | `src/Mqtt.m` | the connection to Home Assistant |
 | `src/keeper.c` | `immichframe-keeper`, a root LaunchDaemon that keeps the app on screen |

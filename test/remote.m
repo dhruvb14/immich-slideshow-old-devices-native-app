@@ -16,7 +16,7 @@ static BOOL paused, stuck;
 static void say(NSString *s) { printf("%s\n", s.UTF8String); fflush(stdout); }
 @implementation Frame
 - (NSDictionary *)remoteState {
-	return @{@"version": @"1.2.3", @"system": @"Test 1", @"started": iso(1e9), @"uptime": @5, @"ended": [NSNull null], @"onScreen": @YES,
+	return @{@"version": @"1.2.3", @"system": @"Test 1", @"started": iso(1e9), @"uptime": @5, @"ended": [NSNull null], @"home": [NSNull null], @"onScreen": @YES,
 		 @"paused": paused ? @YES : @NO, @"night": @NO, @"photo": @{@"id": [NSString stringWithFormat:@"photo-%03d", photo], @"source": @"x"}};
 }
 - (NSString *)press:(NSString *)b {
@@ -30,6 +30,7 @@ static void say(NSString *s) { printf("%s\n", s.UTF8String); fflush(stdout); }
 	return nil;
 }
 - (NSString *)cannotRestart { return stuck ? @"it would not come back" : nil; }
+- (NSString *)beHome:(BOOL)on { return @"no home screen to choose"; }
 - (void)restart { say(@"restart"); }
 @end
 /* The system as it is, and also trusting the authority in $TRUSTED: only here, in the test. */
@@ -69,6 +70,7 @@ static void run(NSString *l) {
 		return say([mqtt change:[NSJSONSerialization JSONObjectWithData:[[l substringFromIndex:5] dataUsingEncoding:4] options:0 error:NULL] byNetwork:NO] ?: @"ok");
 	if ([l isEqual:@"mqtt"])
 		return say([[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:mqtt.settings options:0 error:NULL] encoding:4]);
+	if ([l hasPrefix:@"user "]) return say([remote rename:[l substringFromIndex:5]] ? @"ok" : @"no");
 	if ([l isEqual:@"token"]) return say(remote.token ?: @"none");
 	if ([l isEqual:@"pin"]) return say(remote.pin ?: @"none");
 	say(@"ok");

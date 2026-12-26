@@ -8,6 +8,7 @@ limits it to those Android versions.
 |---|---|
 | Settings, syncing, albums, storage limit, streaming ahead, offline; when the iPad's background job opens the app | `test/run.sh`, on a Mac against a fake server (`test/server.py`) |
 | The same for Android | `android/test/run.sh`, on any computer |
+| The web page runs only its own script; `test/page.py update` after changing it | in both of these: `test/page.py` |
 | Remote control, over the network | in both of these: `test/remote.py` sends the same requests to each app's own server |
 | Home Assistant | in both too: `test/mqtt.py` plays the MQTT broker, also ones that misbehave |
 | Compiles for the iPad | `./build.sh` |

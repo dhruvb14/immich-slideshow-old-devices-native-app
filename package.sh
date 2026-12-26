@@ -27,7 +27,7 @@ def pack(files):        # everything is root's, and the same files give the same
 read = lambda p: open(p, 'rb').read()
 app = 'Applications/ImmichFrame.app/'
 data = pack([(app + 'ImmichFrame', 0o755, read('build/ImmichFrame.app/ImmichFrame'))]
-    + [(app + f, 0o644, read('build/ImmichFrame.app/' + f)) for f in ('Info.plist', 'icon.png', 'icon@2x.png')]
+    + [(app + f, 0o644, read('build/ImmichFrame.app/' + f)) for f in ('Info.plist', 'icon.png', 'icon@2x.png', 'page.html')]
     + [('Library/LaunchDaemons/org.immichframe.keeper.plist', 0o644, read('pkg/org.immichframe.keeper.plist')),
        ('usr/libexec/immichframe-keeper', 0o755, read('build/immichframe-keeper')),
        ('usr/libexec/immichframe-keeper.entitlements', 0o644, read('pkg/keeper.entitlements'))])

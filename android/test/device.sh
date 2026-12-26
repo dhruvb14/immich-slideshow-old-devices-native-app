@@ -212,10 +212,11 @@ config 1000 3600 ''; T=none
 ok "remote control: off at first" "! api GET state >/dev/null && ! sh_ ls /data/data/$PKG/files | grep remote.json >/dev/null"
 open --es panel remote; sleep 3; tap "Control over the network" switch; sleep 4; open --es panel none; panel remote remote; panel broker broker; panel certificate certificate
 ok "the tap on its switch is not lost" "sh_ ls /data/data/$PKG/files | grep remote.json >/dev/null"
-T=$(sh_ cat /data/data/$PKG/files/remote.json | sed -n 's/.*"token": *"\([^"]*\)".*/\1/p' || true)
+for _ in $(seq 10); do T=$(sh_ cat /data/data/$PKG/files/remote.json | sed -n 's/.*"token": *"\([^"]*\)".*/\1/p' || true); [ -n "$T" ] && break; sleep 1; done     # adb now and then returns nothing
+ok "its token can be read" '[ -n "$T" ]'
 for _ in $(seq 20); do was=$(photo || true); [ -n "$was" ] && break; sleep 0.5; done     # none while the first one loads
 ok "switched on: tells what is showing" '[ -n "$was" ]'
-ok "next" "api POST next | grep ok >/dev/null"; sleep 1
+ok "next" "api POST next | grep '\"ok\"' >/dev/null"; sleep 1
 ok "shows another photo" '[ -n "$(photo)" ] && [ "$(photo)" != "$was" ]'
 api POST settings -d '{"fade": 2}' >/dev/null; sleep 6; first=$(photo)
 for _ in 1 2 3; do api POST next >/dev/null; sleep 4; done; last=$(photo)
@@ -224,6 +225,10 @@ ok "three quick presses are three photos" '[ -n "$first" ] && [ "$last" != "$fir
 ok "none before the first" "api POST previous | grep 'no photo before' >/dev/null"
 api POST settings -d '{"fade": 0}' >/dev/null; sleep 3
 ok "nothing without the token" '[ "$(T=wrong; api GET state | grep -c version)" = 0 ]'
+ok "serves the web page" "curl -sk -m 15 https://127.0.0.1:$F/ | cmp -s - web/page.html"
+api POST home -d '{"on": true}' >/dev/null; ok "the home screen, switched on from there" "api GET state | tr -d ' \n' | grep '\"home\":{\"on\":true' >/dev/null"
+api POST home -d '{"on": false}' >/dev/null; ok "and off" "api GET state | tr -d ' \n' | grep '\"home\":{\"on\":false' >/dev/null"
+ok "still on screen" "api GET state | tr -d ' \n' | grep '\"onScreen\":true' >/dev/null"
 M=$OUT/mqtt BROKERS=; trap 'kill $SRV $BROKERS 2>/dev/null' EXIT
 broker() {      # broker FILE [CERTIFICATE KEY]: starts one, and says its port
 	rm -f "$1" "$1".*; python3 test/broker.py "$@" > /dev/null 2>&1 & BROKERS="$BROKERS $!"
@@ -249,7 +254,7 @@ api POST mqtt -d '{"accepted": null}' >/dev/null; sleep 5
 ok "forgotten: refused again" "api GET mqtt | grep 'not trusted by this device' >/dev/null"
 api POST mqtt -d '{"on": false}' >/dev/null; rm -f "$OUT"/mqtt*
 be_home; open --es panel staying; sleep 2; tap "Stay away until"; open --es panel none; sleep 5; old=$(pid)
-ok "opened from its icon after it was the home screen: known to be on screen" '[ -n "$(photo)" ] && api POST next | grep ok >/dev/null'
+ok "opened from its icon after it was the home screen: known to be on screen" '[ -n "$(photo)" ] && api POST next | grep "\"ok\"" >/dev/null'
 ok "told to stay away: does not restart, as nothing would open it again" "api POST restart | grep 'told to stay away' >/dev/null && sleep 3 && [ '$old' = \"\$(pid)\" ]"
 open --es panel staying; sleep 2; tap "Bring the frame back"; pick_home; sh_ pm disable $PKG/$PKG.Home >/dev/null
 open --es panel remote; sleep 3; tap "Control over the network" switch; sleep 2; open --es panel none

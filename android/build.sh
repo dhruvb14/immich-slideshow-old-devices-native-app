@@ -18,7 +18,7 @@ cp -R android/res/. "$T/res/"; cp pkg/icon@2x.png "$T/res/drawable/icon.png"
 find android/src "$T/gen" -name '*.java' > "$T/sources"
 javac -Xlint:-options -nowarn -source 8 -target 8 -bootclasspath "$JAR:$BT/core-lambda-stubs.jar" -d "$T/classes" @"$T/sources" 2>&1 | { grep -v '^Note:' || true; }
 "$BT/d8" --release --min-api 21 --lib "$JAR" --output "$T/dex" $(find "$T/classes" -name '*.class')
-(cd "$T/dex" && zip -q ../app.zip classes.dex)
+(cd "$T/dex" && zip -q ../app.zip classes.dex); zip -qj "$T/app.zip" web/page.html
 "$BT/zipalign" -f 4 "$T/app.zip" "$T/aligned.apk"
 # The key every Android developer's computer has, or the one of the releases
 # (KEYSTORE and KEYSTORE_PASS); an update needs the same one.

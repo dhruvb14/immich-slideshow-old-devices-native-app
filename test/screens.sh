@@ -17,7 +17,7 @@ rm -rf "$OUT" build/sim; mkdir -p "$OUT" "$APP" "$D"
 ARCH=$(uname -m)
 xcrun -sdk iphonesimulator clang -target "$ARCH-apple-ios15.0-simulator" -fobjc-arc -fblocks -Os -w -Isrc -DSCREENS -DDATA="@\"$D\"" \
 	src/*.m -framework Foundation -framework UIKit -framework CoreGraphics -framework Security -o $APP/ImmichFrame
-cp pkg/Info.plist pkg/icon.png pkg/icon@2x.png $APP/
+cp pkg/Info.plist pkg/icon.png pkg/icon@2x.png web/page.html $APP/
 codesign -s - $APP
 clang -fobjc-arc -w test/shotdiff.m -framework Foundation -framework CoreGraphics -framework ImageIO -o build/sim/shotdiff
 

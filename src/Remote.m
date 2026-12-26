@@ -136,6 +136,19 @@ static Answer *json(int code, NSDictionary *d)
 	a->body = [NSJSONSerialization dataWithJSONObject:d options:NSJSONWritingPrettyPrinted error:NULL];
 	return a;
 }
+/* the web page, web/page.html: the same for everybody, and without a login of any use to nobody */
+static Answer *page(void)
+{
+	NSData *d = [NSData dataWithContentsOfFile:[[NSBundle mainBundle] pathForResource:@"page" ofType:@"html"] ?: @""];
+	if (!d)
+		return nil;
+	Answer *a = [Answer new];
+	a->code = 200;
+	a->type = @"text/html";
+	a->more = @"Content-Security-Policy: frame-ancestors 'none'\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n";
+	a->body = d;
+	return a;
+}
 static Answer *no(int code, NSString *why) { return json(code, @{@"error": why}); }
 static Answer *with(Answer *a, NSString *header) { a->more = header; return a; }
 static Answer *done(NSString *why) { return why ? no(409, why) : json(200, @{@"ok": @YES}); }
@@ -169,6 +182,13 @@ NSInteger makesRoom(NSArray<NSArray *> *open, NSString *peer)
 	return reading >= 0 ? reading : wrong >= 0 ? wrong : -2;
 }
 
+static BOOL like(NSString *s, NSString *pattern)
+{
+	NSRange r = [s rangeOfString:pattern options:NSRegularExpressionSearch | NSAnchoredSearch];
+	return r.location == 0 && r.length == s.length;
+}
+static BOOL goodUser(id s) { return [s isKindOfClass:[NSString class]] && like(s, @"[A-Za-z0-9._-]{1,32}"); }
+
 @implementation Remote {
 	Store *_store;
 	__weak id<RemoteFrame> _frame;
@@ -177,8 +197,8 @@ NSInteger makesRoom(NSArray<NSArray *> *open, NSString *peer)
 	dispatch_source_t _accept;
 	dispatch_semaphore_t _closed;
 	dispatch_queue_t _queue, _talk;
-	NSMutableArray<Connection *> *_open;            /* oldest first; guards itself and _token for the others */
-	NSString *_token;
+	NSMutableArray<Connection *> *_open;            /* oldest first; guards itself, _token and _user for the others */
+	NSString *_token, *_user;
 	Identity *_identity;                            /* while it is on; this and the next ones: main thread */
 	NSString *_key, *_cert;                         /* as in the file */
 	NSString *_problem;
@@ -195,12 +215,15 @@ NSInteger makesRoom(NSArray<NSArray *> *open, NSString *peer)
 	_open = [NSMutableArray new];
 	_queue = dispatch_queue_create("remote", DISPATCH_QUEUE_SERIAL);
 	_talk = dispatch_queue_create("remote talk", DISPATCH_QUEUE_CONCURRENT);
+	_user = @"photoframe";
 	NSData *d = [NSData dataWithContentsOfFile:self.file];
 	NSDictionary *c = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:NULL] : nil;
 	NSString *t = [c isKindOfClass:[NSDictionary class]] ? c[@"token"] : nil;
 	if ([t isKindOfClass:[NSString class]] && [t rangeOfString:@"^([" LETTERS "]{4}-){6}[" LETTERS "]{4}$" options:NSRegularExpressionSearch].length) {
 		_token = t;
 		_on = [c[@"on"] isEqual:@YES];
+		if (goodUser(c[@"user"]))
+			_user = c[@"user"];
 		if ([c[@"key"] isKindOfClass:[NSString class]] && [c[@"cert"] isKindOfClass:[NSString class]]) {
 			_key = c[@"key"];
 			_cert = c[@"cert"];
@@ -215,6 +238,7 @@ NSInteger makesRoom(NSArray<NSArray *> *open, NSString *peer)
 /* apart from config.json: nothing sent to the app can switch it on */
 - (NSString *)file { return [_store.folder stringByAppendingPathComponent:@"remote.json"]; }
 - (NSString *)token { @synchronized (_open) { return _token; } }
+- (NSString *)user { @synchronized (_open) { return _user; } }
 - (NSString *)pin { return _identity.pin; }
 - (NSString *)problem { return !_on ? nil : _making ? @"Preparing the key\u2026" : _problem; }
 
@@ -248,7 +272,7 @@ BOOL savePrivately(NSData *d, NSString *file)
 
 - (void)save
 {
-	NSData *d = [NSJSONSerialization dataWithJSONObject:@{@"on": _on ? @YES : @NO, @"token": self.token, @"key": _key ?: @"", @"cert": _cert ?: @""} options:0 error:NULL];
+	NSData *d = [NSJSONSerialization dataWithJSONObject:@{@"on": _on ? @YES : @NO, @"token": self.token, @"user": self.user, @"key": _key ?: @"", @"cert": _cert ?: @""} options:0 error:NULL];
 	if (!savePrivately(d, self.file))
 		[_store log:@"remote control: the setting could not be saved"];
 }
@@ -272,6 +296,16 @@ BOOL savePrivately(NSData *d, NSString *file)
 		[self stop];
 		_identity = nil;
 	}
+}
+
+- (BOOL)rename:(NSString *)user
+{
+	if (!goodUser(user))
+		return NO;
+	@synchronized (_open) { _user = [user copy]; }
+	if (self.token)
+		[self save];
+	return YES;
 }
 
 - (void)renew
@@ -491,12 +525,6 @@ static NSArray *head(Connection *c, NSMutableData *rest, Answer **a)
 	}
 }
 
-static BOOL like(NSString *s, NSString *pattern)
-{
-	NSRange r = [s rangeOfString:pattern options:NSRegularExpressionSearch | NSAnchoredSearch];
-	return r.location == 0 && r.length == s.length;
-}
-
 static NSString *trim(NSString *s) { return [s stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@" \t"]]; }
 
 - (Answer *)answer:(Connection *)c for:(int)now
@@ -517,15 +545,25 @@ static NSString *trim(NSString *s) { return [s stringByTrimmingCharactersInSet:[
 			return no(400, @"that is no HTTP request");
 		h[k] = trim([l substringFromIndex:NSMaxRange(colon)]);
 	}
-	if (h[@"origin"])               /* a web page, in the browser of somebody at home */
-		return no(403, @"not from a web page");
+	/* another web page, in the browser of somebody at home */
+	if (h[@"origin"] && ![[h[@"origin"] lowercaseString] isEqual:[@"https://" stringByAppendingString:[h[@"host"] lowercaseString] ?: @""]])
+		return no(403, @"not from another web page");
+	if ([first[0] isEqual:@"GET"] && [first[1] isEqual:@"/"])
+		return page() ?: no(404, @"there is no such path");
 	NSString *given = h[@"authorization"], *ask = @"WWW-Authenticate: Bearer\r\n";
 	if (!given)
 		return with(no(401, @"needs the header Authorization: Bearer TOKEN"), ask);
-	if (![given.lowercaseString hasPrefix:@"bearer "] || !same(trim([given substringFromIndex:7]), self.token)) {
+	BOOL good = NO;
+	if ([given.lowercaseString hasPrefix:@"bearer "]) {
+		good = same(trim([given substringFromIndex:7]), self.token);
+	} else if ([given.lowercaseString hasPrefix:@"basic "]) {       /* the web page's login; asking for it would open the browser's own */
+		NSString *both = [NSString stringWithFormat:@"%@:%@", self.user, self.token];
+		good = same(trim([given substringFromIndex:6]), [[both dataUsingEncoding:NSUTF8StringEncoding] base64EncodedStringWithOptions:0]);
+	}
+	if (!good) {
 		@synchronized (_open) { c->stage = WRONG; }
 		usleep(WRONG_TIME * 1000000);
-		return with(no(401, @"wrong token"), ask);
+		return with(no(401, @"wrong token or user name"), ask);
 	}
 	@synchronized (_open) { c->stage = GOOD; }
 
@@ -534,7 +572,7 @@ static NSString *trim(NSString *s) { return [s stringByTrimmingCharactersInSet:[
 	if ([path rangeOfString:@"?"].length)
 		return no(400, @"nothing can be given in the address");
 	NSString *may = like(path, @"/api/(settings|mqtt)") ? @"GET, POST" : like(path, @"/api/(state|log)") ? @"GET"
-		: like(path, @"/api/(next|previous|pause|resume|show|check|restart)") ? @"POST" : nil;
+		: like(path, @"/api/(next|previous|pause|resume|show|check|restart|purge|home)") ? @"POST" : nil;
 	if (!may)
 		return no(404, @"there is no such path");
 	if (![[may componentsSeparatedByString:@", "] containsObject:first[0]])
@@ -706,6 +744,27 @@ NSString *showAlbum(Store *store, id<RemoteFrame> frame, NSString *album)
 				[store log:@"remote control: mqtt changed"];
 			return wrong ? no(400, wrong) : json(200, mqtt.settings ?: @{});
 		}];
+	}
+	if ([what isEqual:@"purge"]) {
+		NSDictionary *d = object(body);
+		if (!d || d.count != 1 || ![d[@"source"] isKindOfClass:[NSString class]])
+			return no(400, @"needs {\"source\": \"its id\"}");
+		return [self onMain:now do:^{
+			for (Source *s in store.sources)
+				if ([s.sid isEqual:d[@"source"]]) {
+					[store purge:s];
+					[store log:@"remote control: photos removed"];
+					return done([frame press:@"settings"]);
+				}
+			return no(400, @"there is no such source");
+		}];
+	}
+	if ([what isEqual:@"home"]) {
+		NSDictionary *d = object(body);
+		id on = d[@"on"];
+		if (!d || d.count != 1 || (on != (id)kCFBooleanTrue && on != (id)kCFBooleanFalse))
+			return no(400, @"needs {\"on\": true} or false");
+		return [self onMain:now do:^{ return done([frame beHome:[on boolValue]]); }];
 	}
 	if ([what isEqual:@"restart"])
 		return [self onMain:now do:^{

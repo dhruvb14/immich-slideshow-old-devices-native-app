@@ -10,6 +10,7 @@
 - (NSString *)press:(NSString *)button;
 - (NSString *)cannotRestart;            /* why the app could not open again; nil when it can */
 - (void)restart;
+- (NSString *)beHome:(BOOL)on;          /* the home screen of the device; nil, or why not */
 @end
 
 @class Mqtt;
@@ -19,6 +20,8 @@
 /* main thread */
 @property(nonatomic) BOOL on;           /* kept, as is the token */
 @property(readonly) NSString *token;    /* made when it is first switched on */
+@property(readonly) NSString *user;     /* who may log in on the web page, with the token as the password */
+- (BOOL)rename:(NSString *)user;        /* NO: 1 to 32 letters, digits, ., - and _ are needed */
 @property(readonly) NSString *problem;  /* nil when all is well */
 @property(readonly) NSString *pin;      /* of this device's key, which is made then too; nil until it is there */
 - (void)renew;                          /* a new token; the old one stops working at once */
