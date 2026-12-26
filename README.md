@@ -1,29 +1,28 @@
 # Photo Frame for old iPads and Android tablets
 
-**Time per device: about 15 minutes for an iPad**, jailbreak and app together, longer if
-the jailbreak takes many tries. **A few minutes for Android.** Not counting the setup of
-the [server](#requirements) it needs.
-*(Aside: building either app takes a few seconds on an M1 Mac.)*
-
-A native photo frame app that gives old tablets a second life. It shows the photos of
-one or more
+Gives an old tablet a second life as a photo frame. It shows the photos of one or more
 [immich-slideshow-old-devices](https://github.com/damarte/immich-slideshow-old-devices)
-servers, keeps them on the device, and comes back by itself after a crash, a hang or a
-restart. The same app, with the same screens and settings, for two systems:
+servers, keeps them on the device, and comes back by itself after a crash or a restart.
 
-| | iPad | Android |
+| | Android | iPad |
 |---|---|---|
-| **Works on** | iPad 2 with iOS 9.0 to 9.3.6 | Android 5.0 and newer, also the Go edition, any processor |
-| **Tested on** | iOS 9.3.5 (Wi-Fi model, iPad2,1, A1395); the others should work the same | a tablet with Android 14 Go, and emulators with Android 5.0, 6, 7.1, 8.0, 10, 12, 14 and 16 |
-| **Needs** | a [jailbreak](#part-1-jailbreak-the-ipad), once | nothing special, no root |
-| **Get it** | [download](#download), or build it on a Mac | [download](#download), or build it on a Mac or Linux |
+| **Works on** | Android 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 and 16, also the Go edition, any processor | iPad 2 with iOS 9.0 to 9.3.6 (tried on 9.3.5) |
+| **You need** | nothing else | a jailbreak, once, and any computer |
+| **Takes** | a few minutes | about 15 minutes, longer if the jailbreak takes many tries |
+| **Start here** | **[Install on Android](#install-on-android)** | **[Install on an iPad 2](#install-on-an-ipad-2)** |
+
+Nothing to build and no developer account: both are finished downloads.
 
 > [!IMPORTANT]
-> **This app needs a running
+> **It needs a running
 > [immich-slideshow-old-devices](https://github.com/damarte/immich-slideshow-old-devices)
-> server**, by [David Martínez (@damarte)](https://github.com/damarte). It does not
-> talk to Immich directly and shows nothing without that server. See
-> [Requirements](#requirements).
+> server**, by [David Martínez (@damarte)](https://github.com/damarte). Follow
+> [its installation guide](https://github.com/damarte/immich-slideshow-old-devices#installation)
+> first, and check that the slideshow opens in a browser. That address is what you give
+> this app. It does not talk to Immich directly.
+
+<details>
+<summary><b>What it can do</b></summary>
 
 - Plays from the device's own storage, so it keeps going without Wi-Fi or a server
 - Checks for new photos on a schedule and removes the ones you removed
@@ -36,140 +35,65 @@ restart. The same app, with the same screens and settings, for two systems:
 - Portrait and landscape: photos for both are downloaded up front, so turning the
   device needs no server
 
-## Contents
+</details>
 
-1. [Requirements](#requirements)
-2. [Download](#download) the finished app, **or** [get the code](#get-the-code) and
-   build it yourself
-3. Install it on
-   - **iPad:** [part 1, jailbreak](#part-1-jailbreak-the-ipad), once per iPad, then
-     [part 2, build and install](#part-2-build-and-install-the-app)
-   - **Android:** [build, install, keep it on screen](#build-it-for-android)
-4. [Using the app](#using-the-app), a walkthrough with pictures
+## Install on Android
 
-Also: [Troubleshooting](#troubleshooting) · [How it works](#how-it-works) ·
-[Every feature in detail](docs/features.md) · [Credits](#credits)
+### Step 1: Download and open the app
 
-## Requirements
+On the tablet itself:
 
-1. **[immich-slideshow-old-devices](https://github.com/damarte/immich-slideshow-old-devices),
-   set up and running**, with its own access to your
-   [Immich](https://github.com/immich-app/immich) server. Follow
-   [its installation guide](https://github.com/damarte/immich-slideshow-old-devices#installation)
-   first, and check that the slideshow opens in a browser. That address is what
-   you give this app.
-2. **A device from the table above** that can reach that server. Once photos are saved
-   it can be away from it.
-3. **To build it yourself**, a computer. Not needed for the [download](#download):
-   - for an iPad: a Mac with Apple's Command Line Tools (`xcode-select --install`). No
-     Xcode, no iOS SDK, no Theos.
-   - for Android: a Mac or Linux computer with a JDK (11 or newer) and the Android SDK
-     with `platforms;android-34`, its build-tools and platform-tools. No Android
-     Studio, no Gradle.
+1. Open the **[latest release](https://github.com/dhruvb14/immich-slideshow-old-devices-native-app/releases/latest)** in its browser.
+2. Under **Assets**, tap **PhotoFrame-VERSION.apk**, and open it when it has downloaded.
+3. Android asks once to allow installing from the browser: allow it, go back, and tap
+   **Install**.
 
-## Download
+### Step 2: Keep it on screen
 
-Finished apps are on the
-**[releases page](https://github.com/dhruvb14/immich-slideshow-old-devices-native-app/releases/latest)**. Add your servers in the app afterwards.
+In the app: **Settings > Be the home screen**, and pick Photo Frame in the list
+Android shows. The frame then opens after a restart, after a crash and with the Home
+button. To get the usual home screen back: **Go back to Android's home screen**, same place.
 
-### Android
+- **Android 10 and newer:** do this. After a restart, or once you have left it, the app
+  may not open itself any other way.
+- **Android 5 to 9:** not needed. The app comes back by itself after a restart or a
+  crash, and 5 minutes after you leave it.
 
-Download `PhotoFrame-VERSION.apk` on the device and open it. Android asks to allow
-installing from the browser. Then [keep it on screen](#step-3-keep-it-on-screen).
+<details>
+<summary><b>Also worth doing: screen lock and other kiosk apps</b></summary>
 
-**Updates:** download and open the newer APK; settings and photos stay. Or let
+- Switch off the screen lock (Android's Settings > Security), or the device waits
+  for the code after a restart.
+- Switch off other kiosk apps, such as Fully Kiosk Browser: they come to the front too.
+
+</details>
+
+Now [add your servers](#add-your-servers).
+
+<details>
+<summary><b>Update or uninstall it</b></summary>
+
+**Update:** download and open the newer APK the same way. Settings and photos stay. Or let
 [Obtainium](https://github.com/ImranR98/Obtainium) do it: add
 `https://github.com/dhruvb14/immich-slideshow-old-devices-native-app` there, and it
 offers each new release.
 
-Changing between the download and an APK you built yourself needs an uninstall first,
-which removes settings and photos: they have different signing keys.
+**Uninstall:** as any other app. Its settings and photos go with it.
 
-### iPad 2 with iOS 9, jailbroken
+</details>
 
-[Jailbreak it](#part-1-jailbreak-the-ipad) first. Then download
-`PhotoFrame-VERSION-ios9.deb` to any computer with SSH, and send it to the iPad. It
-asks for the root password, `alpine` unless you changed it:
+## Install on an iPad 2
 
-```bash
-ssh -oHostKeyAlgorithms=+ssh-rsa -oPubkeyAcceptedAlgorithms=+ssh-rsa root@IPAD_IP "cat > /tmp/p.deb && dpkg -i /tmp/p.deb" < PhotoFrame-VERSION-ios9.deb
-```
-
-If it says that `ldid` or `uikittools` is missing, install **Link Identity Editor** or
-**UIKit Tools** in Cydia and run it
-again. **Change the default passwords** if you have not:
-[part 2, step 2](#step-2-let-the-mac-into-the-ipad).
-
-**Updates:** the same with the newer file. **Remove it:** in Cydia, under Installed.
-Settings and photos stay on the iPad then; `uninstall.sh` takes those too.
-
-### A newer iPad or iPhone
-
-**You are on your own here.** The download does not run on it: it is for the iPad 2's
-32-bit processor and needs the jailbreak, to be installed at all and to come back by
-itself. The code is here if you want to build a version without those parts, with
-Xcode and your own signing; that is neither tested nor supported. The easy way: a newer
-device shows the
-[immich-slideshow-old-devices](https://github.com/damarte/immich-slideshow-old-devices)
-page in its browser just fine.
-
-## Get the code
-
-Only to build it yourself. The same for both systems, on your computer:
-
-```bash
-git clone https://github.com/dhruvb14/immich-slideshow-old-devices-native-app.git
-cd immich-slideshow-old-devices-native-app
-```
-
-### Set up your albums (optional)
-
-You can add your servers on the device after installing. To have them there from
-the start, put them in a file of your own:
-
-```bash
-cp sources.example.json sources.local.json
-```
-
-Edit `sources.local.json`:
-
-```json
-{
-  "sources": [
-    {"name": "Family", "url": "https://photos.example.com/"},
-    {"name": "Trips", "url": "https://slideshow.example.com/?album_id=YOUR_ALBUM_ID"},
-    {"name": "Pets", "url": "https://pets.example.com/"}
-  ],
-  "mixes": [
-    {"name": "Everyone", "sources": ["Family", "Pets"]}
-  ],
-  "show": "Everyone"
-}
-```
-
-- `sources`: a name of your choice and the address, as many as you like.
-- `mixes` (optional): combinations of sources, by their names.
-- `show` (optional): the album or mix to begin with. Without it, all of them.
-
-**This file stays on your computer.** Git ignores it, like a `.env` file, so your
-addresses do not end up in the repository. The app itself comes with none.
-
-The installers for both systems copy it to a device that has no settings yet. One
-that has some keeps its own: change those in the app, or uninstall it first to start
-over.
-
-## iPad
-
-### Part 1: Jailbreak the iPad
+### Step 1: Jailbreak the iPad
 
 Done on the iPad itself, once. At the end it has Cydia, a jailbreak that survives a
-restart, and OpenSSH, which part 2 needs. **All three already there? Go to
-[part 2](#part-2-build-and-install-the-app).**
+restart, and OpenSSH. **All three already there? Go to
+[step 2](#step-2-install-the-app).**
 
 <details>
 <summary><b>Show the jailbreak steps</b></summary>
 
-#### Step 1: Jailbreak
+#### Jailbreak step 1: Jailbreak
 
 You do this at your own risk. Copy off anything you care about first, have the
 Apple ID password at hand, and keep the iPad on power throughout.
@@ -200,22 +124,22 @@ failed one changed nothing, and we could simply try again:
 - The iPad does not react, not even to Home: hold **Home + Power** until the Apple
   logo appears, then try again.
 - Still nothing after several tries: close the tabs, restart the iPad and begin
-  again at step 2. The certificates stay installed.
+  again at number 2. The certificates stay installed.
 
 If it never works, [EverPwnage](https://ios.cfw.guide/installing-everpwnage) is
 an app that does the same and can install the next two steps too.
 
-#### Step 2: Make the jailbreak permanent
+#### Jailbreak step 2: Make the jailbreak permanent
 
 **Only for iOS 9.3.5 and 9.3.6.** On 9.3.4 and older, Carbon's jailbreak already
-survives a restart: go on to step 3. Settings > General > About shows
+survives a restart: go on to jailbreak step 3. Settings > General > About shows
 the version.
 
 On 9.3.5 and 9.3.6 Carbon's jailbreak is gone after a restart until you add the
 [iocaste](https://github.com/staturnzz/iocaste) untether.
 
 1. Open Cydia and let it load its sources. Certificate or SSL errors here mean
-   the profile from step 1 is missing: install it, then refresh.
+   the profile from jailbreak step 1 is missing: install it, then refresh.
 2. Search for **iocaste untether**, install it.
    **Do not leave Cydia or cut the power while it installs** (up to 5 minutes):
    an interrupted install can leave the iPad restarting for ever, and only a
@@ -223,25 +147,12 @@ On 9.3.5 and 9.3.6 Carbon's jailbreak is gone after a restart until you add the
 3. Restart when asked. Then turn the iPad off and on once more: if Cydia still
    opens, the jailbreak is permanent.
 
-#### Step 3: Install OpenSSH
+#### Jailbreak step 3: Install OpenSSH
 
 1. In Cydia, search for **OpenSSH** and install it.
 2. Find the iPad's address in Settings > Wi-Fi > (i), and reserve it in your router.
 
-The iPad's passwords are still the ones everyone knows. The next part begins
-with changing them, so do not stop here.
-
-#### Optional: Let's Encrypt
-
-Only if your photo server uses a Let's Encrypt certificate **and** you skipped
-"Install certs" in step 1 above; that profile already includes Let's Encrypt's root.
-
-1. In Safari on the iPad open <https://letsencrypt.org/certs/isrgrootx1.der>
-   (ISRG Root X1). If the page does not load, mail yourself the file or serve it
-   over plain `http://` from your network.
-2. Install the profile it opens. It is listed in Settings > General > Profiles.
-
-The server must also offer TLS 1.2. With plain `http://` none of this is needed.
+The iPad's passwords are still the ones everyone knows: do not skip step 3 below.
 
 #### About the certificates
 
@@ -256,132 +167,85 @@ these certificates vouch for. To remove it: Settings > General > Profiles.
 
 </details>
 
-### Part 2: Build and install the app
+### Step 2: Install the app
 
-Done on the Mac, in the folder from [Get the code](#get-the-code). `IPAD_IP` stands for
-the iPad's address.
+On any computer in the same network as the iPad. This downloads the latest release and
+installs it. Put the iPad's address, from its Settings > Wi-Fi > (i), in place of
+`IPAD_IP`.
 
-#### Step 1: Build it
-
-```bash
-./build.sh
-```
-
-#### Step 2: Let the Mac into the iPad
-
-1. Put your key on the iPad. It asks for the root password, `alpine` unless you
-   changed it:
-
-   ```bash
-   ./setup-ssh.sh IPAD_IP
-   ```
-
-2. **Change both default passwords.** Everyone knows `alpine`.
-
-   ```bash
-   ssh -oHostKeyAlgorithms=+ssh-rsa -oPubkeyAcceptedAlgorithms=+ssh-rsa root@IPAD_IP
-   ```
-
-   Then on the iPad: `passwd`, and `passwd mobile`.
-
-The two `ssh-rsa` options are needed because the iPad's OpenSSH 6.7 is older than
-what a current Mac accepts by default. A different key: `KEY=~/.ssh/other ./install.sh ...`
-
-#### Step 3: Install
+**Mac or Linux**, in a terminal:
 
 ```bash
-./install.sh IPAD_IP
+curl -fsSLO https://raw.githubusercontent.com/dhruvb14/immich-slideshow-old-devices-native-app/main/install-ipad.sh
 ```
-
-The app opens by itself. To update later, run `git pull`, `./build.sh` and this
-again; settings and photos stay.
-
-No Apple developer account is needed, and nothing expires after 7 days: `ldid` on
-the iPad signs the app locally, which only a jailbroken iPad accepts. So the app
-needs the jailbreak to stay active, which is what step 2 of
-[part 1](#part-1-jailbreak-the-ipad) is for.
-
-#### Uninstall
 
 ```bash
-./uninstall.sh IPAD_IP
+bash install-ipad.sh IPAD_IP
 ```
 
-This takes off the app, its background job, its settings and the photos saved on
-the iPad. Add `keep` after the address to leave settings and photos for a later
-install. The jailbreak, OpenSSH and your server stay as they are.
-
-## Build it for Android
-
-Done on your computer, in the folder from [Get the code](#get-the-code). Names of
-menus differ a little between makers.
-
-### Step 1: Build it
+**Windows 10 or newer**, in PowerShell or the Command Prompt:
 
 ```bash
-android/build.sh
+curl.exe -fsSLO https://raw.githubusercontent.com/dhruvb14/immich-slideshow-old-devices-native-app/main/install-ipad.cmd
 ```
-
-The result is `build/android/PhotoFrame.apk`.
-
-### Step 2: Install
-
-First, on the device: Settings > About, tap **Build number** seven times. This adds
-**Developer options** to Settings. Then one of these:
-
-**By USB.** Switch on **USB debugging** in Developer options, connect the device, allow
-this computer on its screen, and:
 
 ```bash
-android/install.sh
+.\install-ipad.cmd IPAD_IP
 ```
 
-**By Wi-Fi, Android 11 and newer.** Both on the same network.
+The first time, answer `yes` when it asks whether to connect. The password is the iPad's,
+`alpine` unless you changed it. Nothing shows while you type it. The app then opens by
+itself.
 
-1. In Developer options switch on **Wireless debugging**, then tap those words to open
-   its page.
-2. Tap **Pair device with pairing code**. A window shows an address with a port and a
-   6-digit code. Leave it open; the code is new each time.
-3. On the computer, with that address, and type the code when asked:
+### Step 3: Change the iPad's passwords
 
-   ```bash
-   adb pair ADDRESS:PORT
-   ```
+Everyone knows `alpine`. On the computer:
 
-4. Install with the address on the Wireless debugging page itself. **Its port is
-   another one** than for pairing:
+```bash
+ssh -oHostKeyAlgorithms=+ssh-rsa root@IPAD_IP
+```
 
-   ```bash
-   android/install.sh ADDRESS:PORT
-   ```
+Then type `passwd` for the first password, and `passwd mobile` for the second.
 
-**Without a cable or adb.** Copy the APK to the device and open it there, as with the
-[download](#android).
+Now [add your servers](#add-your-servers).
 
-To update later, run `git pull`, `android/build.sh` and install again; settings and
-photos stay. Use the same computer: each signs with a key of its own, and Android
-only takes updates with the same key.
+<details>
+<summary><b>Update or uninstall it</b></summary>
 
-### Step 3: Keep it on screen
+**Update:** run the installer from step 2 again. Settings and photos stay.
 
-In the app: **Settings > Be the home screen**, and pick Photo Frame in the list
-Android shows. The frame then opens after a restart, after a crash and with the Home
-button. To get the usual home screen back: **Go back to Android's home screen**, same place.
+**Uninstall:** in Cydia, under Installed. Settings and photos stay on the iPad then; to
+remove those too, use `uninstall.sh` from [the source](#build-from-source).
 
-- **Android 10 and newer:** do this. After a restart, or once you have left it, the app
-  may not open itself any other way.
-- **Android 5 to 9:** not needed. The app comes back by itself after a restart or a
-  crash, and 5 minutes after you leave it.
+</details>
 
-Also:
+<details>
+<summary><b>Install it by hand</b></summary>
 
-- Switch off the screen lock (Android's Settings > Security), or the device waits
-  for the code after a restart.
-- Switch off other kiosk apps, such as Fully Kiosk Browser: they come to the front too.
+Download `PhotoFrame-VERSION-ios9.deb` from the [latest release](https://github.com/dhruvb14/immich-slideshow-old-devices-native-app/releases/latest), and on a Mac or
+Linux:
 
-### Uninstall
+```bash
+ssh -oHostKeyAlgorithms=+ssh-rsa root@IPAD_IP "cat > /tmp/p.deb && dpkg -i /tmp/p.deb" < PhotoFrame-VERSION-ios9.deb
+```
 
-As any other app, on the device. Its settings and photos go with it.
+The package is signed on the iPad itself, by `ldid`, which only a jailbroken iPad accepts.
+So nothing expires after 7 days, but the jailbreak has to stay active.
+
+</details>
+
+<details>
+<summary><b>A newer iPad or iPhone?</b></summary>
+
+**You are on your own here.** The download does not run on it: it is for the iPad 2's
+32-bit processor and needs the jailbreak, to be installed at all and to come back by
+itself. The code is here if you want to build a version without those parts, with
+Xcode and your own signing; that is neither tested nor supported. The easy way: a newer
+device shows the
+[immich-slideshow-old-devices](https://github.com/damarte/immich-slideshow-old-devices)
+page in its browser just fine.
+
+</details>
 
 ## Using the app
 
@@ -407,9 +271,10 @@ are from a newer iOS, so yours looks slightly different.
 **Settings > Add a source...** takes a name and the address of your
 immich-slideshow-old-devices server, as you open it in a browser. Its photos
 download at once, and the list shows how far it is. Tap a source to change or
-delete it. Sources from your `sources.local.json` are already here.
+delete it.
 
-### Choose what to show
+<details>
+<summary><b>Choose what to show</b></summary>
 
 | iPad | Android |
 |---|---|
@@ -421,7 +286,10 @@ delete it. Sources from your `sources.local.json` are already here.
 - **Just for now:** tap the photo, then **Albums**. The default is back after a
   restart.
 
-### Storage, timing and new photos
+</details>
+
+<details>
+<summary><b>Storage, timing and new photos</b></summary>
 
 | iPad | Android |
 |---|---|
@@ -431,7 +299,10 @@ Further down in Settings: how much space photos may take, seconds per photo,
 crossfade, shuffle, how often to look for new photos, and when the screen goes
 black at night. Albums that do not fit are streamed ahead by themselves.
 
-### When the server is away
+</details>
+
+<details>
+<summary><b>When the server is away</b></summary>
 
 | iPad | Android |
 |---|---|
@@ -441,7 +312,10 @@ After 15 minutes without a server a red line says so. The saved photos keep
 playing. For a frame that is meant to be offline, switch off **Show "Server
 offline"** in Settings.
 
-### Control it from another device
+</details>
+
+<details>
+<summary><b>Control it from another device</b></summary>
 
 | iPad | Android |
 |---|---|
@@ -452,7 +326,10 @@ page, pause, change the album and every setting. Off unless you switch it on, an
 home network only. **Show in Home Assistant**, just above, connects the frame to your MQTT
 broker, and it appears there as a device. Both: [docs/remote-control.md](docs/remote-control.md).
 
-### Leaving the app
+</details>
+
+<details>
+<summary><b>Leaving the app</b></summary>
 
 - **iPad, and Android 5 to 9:** press Home. The frame opens again by itself after 5
   minutes. For longer, tap **Stay away for 30 minutes** in Settings first.
@@ -466,37 +343,186 @@ broker, and it appears there as a device. Both: [docs/remote-control.md](docs/re
   screen**. It opens at once, and the Home button leads there again. On Android 5 to 9
   the frame still comes back after 5 minutes.
 
+</details>
+
 **Every feature in detail:** [docs/features.md](docs/features.md)
 
 ## Troubleshooting
+
+<details>
+<summary><b>Show common problems and their fixes</b></summary>
 
 **Both**
 
 - **"no photo list there":** the address opens something else, such as a login page.
 - **"certificate" or "secure connection" errors under a source:** check the device's
-  date and the server's certificate. On an iPad, install the certificates from
-  [part 1](#part-1-jailbreak-the-ipad), step 1, or Let's Encrypt's alone (same part).
-  Android needs nothing for Let's Encrypt: the app brings the root certificate that
-  versions before 7.1 lack.
+  date and the server's certificate. On an iPad, "Install certs" in the
+  [jailbreak's step 1](#step-1-jailbreak-the-ipad) must be done. On Android there is
+  nothing to install for Let's Encrypt, not even on Android 5: the app brings its root
+  certificate.
 
 **iPad**
 
-- **See the screen from the Mac:** `./snapshot.sh IPAD_IP`, or with `settings`,
-  `storage`, `albums` or `mix` after it.
+- **The installer says that `ldid` or `uikittools` is missing:** install **Link Identity
+  Editor** or **UIKit Tools** in Cydia, and run it again.
 - **Install fails right after a restart:** give the iPad a minute, run it again.
 - **Cydia shows certificate errors for its sources:** the certificates from
-  [part 1](#part-1-jailbreak-the-ipad), step 1, are missing.
+  the [jailbreak's step 1](#step-1-jailbreak-the-ipad) are missing.
 - **The iPad restarts for ever:** restore it with
   [Legacy iOS Kit](https://github.com/LukeZGD/Legacy-iOS-Kit/wiki/Restore-32-bit-Device).
-  This erases it; start again at part 1.
+  This erases it; start again with the jailbreak.
 
 **Android**
 
-- **See the screen from the computer:** `adb exec-out screencap -p > screen.png`
+- **"App not installed":** an APK you built yourself is on it. The two have different
+  signing keys, so uninstall that one first; its settings and photos go with it.
 - **The frame does not come back after a restart:** see
-  [Keep it on screen](#step-3-keep-it-on-screen).
-- **The device is not found by Wi-Fi:** Wireless debugging can be off again after a
-  restart, and its port changes. Look at its page.
+  [Keep it on screen](#step-2-keep-it-on-screen).
+
+</details>
+
+## Build from source
+
+Only to change the app: to use it, take the [download](#install-on-android). The iPad
+app needs a Mac. The Android app builds on Linux, on Windows with
+[WSL](https://learn.microsoft.com/windows/wsl/install), or on a Mac. Both begin with the
+code:
+
+```bash
+git clone https://github.com/dhruvb14/immich-slideshow-old-devices-native-app.git
+```
+
+```bash
+cd immich-slideshow-old-devices-native-app
+```
+
+<details>
+<summary><b>Build for Android</b></summary>
+
+You need a JDK (11 or newer) and the Android SDK with `platforms;android-34`, its
+build-tools and platform-tools. No Android Studio, no Gradle. On Windows, all of it inside
+WSL.
+
+```bash
+android/build.sh
+```
+
+The result is `build/android/PhotoFrame.apk`. **Copy it to the device and open it there**,
+or install it with adb. For that, tap **Build number** seven times in the device's
+Settings > About, which adds **Developer options**. Then one of these:
+
+**By USB.** Switch on **USB debugging** in Developer options, connect the device, and allow
+this computer on its screen. WSL does not see USB devices by itself: use Wi-Fi there.
+
+```bash
+android/install.sh
+```
+
+**By Wi-Fi, Android 11 and newer.** Both on the same network.
+
+1. In Developer options switch on **Wireless debugging**, then tap those words to open
+   its page.
+2. Tap **Pair device with pairing code**. A window shows an address with a port and a
+   6-digit code. Leave it open; the code is new each time.
+3. On the computer, with that address, and type the code when asked:
+
+   ```bash
+   adb pair ADDRESS:PORT
+   ```
+
+4. Install with the address on the Wireless debugging page itself. **Its port is
+   another one** than for pairing:
+
+   ```bash
+   android/install.sh ADDRESS:PORT
+   ```
+
+Wireless debugging can be off again after a restart, and its port changes: look at its page.
+
+**To update,** run `git pull`, `android/build.sh` and install again, on the same computer.
+Each signs with a key of its own, and Android only takes updates with the same key. So
+changing between your own APK and the download needs an uninstall first, which removes
+settings and photos.
+
+**See the screen from the computer:** `adb exec-out screencap -p > screen.png`
+
+</details>
+
+<details>
+<summary><b>Build for the iPad (Mac only)</b></summary>
+
+You need Apple's Command Line Tools (`xcode-select --install`). No Xcode, no iOS SDK, no
+Theos, no Apple developer account. The iPad has to be
+[jailbroken](#step-1-jailbreak-the-ipad).
+
+1. Build it:
+
+   ```bash
+   ./build.sh
+   ```
+
+2. Put your key on the iPad, once. It asks for the root password:
+
+   ```bash
+   ./setup-ssh.sh IPAD_IP
+   ```
+
+3. Install. The app opens by itself:
+
+   ```bash
+   ./install.sh IPAD_IP
+   ```
+
+**To update,** run `git pull`, `./build.sh` and `./install.sh IPAD_IP`. Settings and photos
+stay. A different key: `KEY=~/.ssh/other ./install.sh ...`
+
+**To uninstall,** `./uninstall.sh IPAD_IP` takes off the app, its background job, its
+settings and the photos saved on the iPad. Add `keep` after the address to leave settings
+and photos for a later install. The jailbreak, OpenSSH and your server stay as they are.
+
+**See the screen from the Mac:** `./snapshot.sh IPAD_IP`, or with `settings`, `storage`,
+`albums` or `mix` after it.
+
+</details>
+
+<details>
+<summary><b>Put your albums in from the start</b></summary>
+
+You can add your servers on the device after installing. Or put them in a file of your
+own, which `install.sh` and `android/install.sh` copy to the device:
+
+```bash
+cp sources.example.json sources.local.json
+```
+
+Edit `sources.local.json`:
+
+```json
+{
+  "sources": [
+    {"name": "Family", "url": "https://photos.example.com/"},
+    {"name": "Trips", "url": "https://slideshow.example.com/?album_id=YOUR_ALBUM_ID"},
+    {"name": "Pets", "url": "https://pets.example.com/"}
+  ],
+  "mixes": [
+    {"name": "Everyone", "sources": ["Family", "Pets"]}
+  ],
+  "show": "Everyone"
+}
+```
+
+- `sources`: a name of your choice and the address, as many as you like.
+- `mixes` (optional): combinations of sources, by their names.
+- `show` (optional): the album or mix to begin with. Without it, all of them.
+
+**This file stays on your computer.** Git ignores it, like a `.env` file, so your
+addresses do not end up in the repository. The app itself comes with none.
+
+Both copy it only to a device that has no settings yet. One
+that has some keeps its own: change those in the app, or uninstall it first to start
+over.
+
+</details>
 
 ## How it works
 

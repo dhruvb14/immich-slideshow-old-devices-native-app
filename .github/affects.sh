@@ -5,7 +5,7 @@ set -euo pipefail
 ipad=false android=false
 while read -r f; do
 	case $f in
-	*.md) ;;
+	*.md | install-ipad.*) ;;      # those fetch a release
 	android/* | test/screenshots/android-*) android=true ;;
 	src/* | stubs/* | pkg/* | test/screenshots/ios/* | test/*.m | test/run.sh | test/screens.sh) ipad=true ;;
 	build.sh | package.sh | install.sh | uninstall.sh | setup-ssh.sh | snapshot.sh) ipad=true ;;

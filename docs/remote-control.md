@@ -281,7 +281,7 @@ it there.
 
 With it, usually on port 8883, the frame wants TLS 1.2 or newer and a certificate that the device
 trusts, for exactly the address you entered. An iPad needs the certificates from
-[the README](../README.md#part-1-jailbreak-the-ipad) for most of today's public ones.
+[the README](../README.md#step-1-jailbreak-the-ipad) for most of today's public ones.
 
 **A certificate you made yourself**, or one that has expired, is for another address or names none, is refused
 at first, before the user name or password is sent. Then
