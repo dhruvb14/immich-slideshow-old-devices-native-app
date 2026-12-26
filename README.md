@@ -6,10 +6,10 @@ servers, keeps them on the device, and comes back by itself after a crash or a r
 
 | | Android | iPad |
 |---|---|---|
-| **Works on** | Android 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 and 16, also the Go edition, any processor | iPad 2 with iOS 9.0 to 9.3.6 (tried on 9.3.5) |
+| **Works on** | Android 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 and 16, also the Go edition, any processor | iPad 2, iPad 3, iPad 4 and the first iPad mini, with iOS 9.0 to 9.3.6 ([what is tried](#install-on-an-old-ipad)) |
 | **You need** | nothing else | a jailbreak, once, and any computer |
 | **Takes** | a few minutes | about 15 minutes, longer if the jailbreak takes many tries |
-| **Start here** | **[Install on Android](#install-on-android)** | **[Install on an iPad 2](#install-on-an-ipad-2)** |
+| **Start here** | **[Install on Android](#install-on-android)** | **[Install on an old iPad](#install-on-an-old-ipad)** |
 
 Nothing to build and no developer account: both are finished downloads.
 
@@ -82,7 +82,15 @@ offers each new release.
 
 </details>
 
-## Install on an iPad 2
+## Install on an old iPad
+
+For the iPads with a 32-bit processor that run iOS 9: **iPad 2, iPad 3, iPad 4 and the first
+iPad mini**. Settings > General > About shows the version. We use it on an iPad 2 with iOS
+9.3.5. The other three should work the same, but nobody has tried them yet: please
+[tell us](https://github.com/dhruvb14/immich-slideshow-old-devices-native-app/issues) how it
+goes. On the sharper screens of the iPad 3 and 4, photos are shown at 1024x768.
+
+An iPad 4 that has iOS 10 cannot use it, and the very first iPad stops at iOS 5.
 
 ### Step 1: Jailbreak the iPad
 
@@ -237,8 +245,8 @@ So nothing expires after 7 days, but the jailbreak has to stay active.
 <details>
 <summary><b>A newer iPad or iPhone?</b></summary>
 
-**You are on your own here.** The download does not run on it: it is for the iPad 2's
-32-bit processor and needs the jailbreak, to be installed at all and to come back by
+**You are on your own here.** The download does not run on it: it is for old
+32-bit processors and needs the jailbreak, to be installed at all and to come back by
 itself. The code is here if you want to build a version without those parts, with
 Xcode and your own signing; that is neither tested nor supported. The easy way: a newer
 device shows the
