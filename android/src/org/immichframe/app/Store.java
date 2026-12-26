@@ -822,7 +822,8 @@ final class Store {
 
     String storageText() {
         synchronized (state) {
-            return room > 0 ? bytes(used) + " used of " + bytes(room) : "Not measured yet";
+            /* while streaming it depends on which photos are here just now */
+            return room > 0 ? bytes(fixedDates && streaming() ? 0 : used) + " used of " + bytes(room) : "Not measured yet";
         }
     }
 
