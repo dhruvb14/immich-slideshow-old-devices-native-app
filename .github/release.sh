@@ -22,7 +22,7 @@ hold() {        # a draft until it has its files, and its tag is made then, at t
 	[ -z "$(tagged "$TAG")" ] || gh api -X DELETE "$R/git/refs/tags/$TAG"
 }
 ask() {         # a pull request that changes VERSION to $1
-	local b=version-$1 main old url
+	local b=release/v$1 main old url
 	url=$(gh pr list --head "$b" --base main --state open --json url -q '.[].url')
 	if [ -z "$url" ]; then
 		main=$(gh api "$R/git/ref/heads/main" -q .object.sha)

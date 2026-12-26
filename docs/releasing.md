@@ -10,8 +10,8 @@ is also the version code 10203, so each part stays below 100.
    tag on publish**. The target is `main`.
 4. Title: `Photo Frame 1.2.3`. **Generate release notes** writes the changelog from the
    merged pull requests, to edit as you like. Without any text it is written for you.
-5. **Publish release**. Within a minute GitHub opens the pull request *Version 1.2.3*,
-   which changes `VERSION`, and makes the release a draft, without its tag.
+5. **Publish release**. Within a minute GitHub opens the pull request *Version 1.2.3*
+   from the branch `release/v1.2.3`, which changes `VERSION`, and makes the release a draft, without its tag.
 6. Merge that pull request.
 
 GitHub then tests and builds both apps, and publishes the release with

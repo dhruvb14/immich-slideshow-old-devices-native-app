@@ -71,7 +71,7 @@ go() { GITHUB_EVENT_NAME=$1 GITHUB_SHA=$2 TAG=${3-} "$RUN" "${@:4}" > log 2>&1 &
 merged() { echo "$1" > VERSION; change ".refs[\"refs/heads/main\"] = \"$B\" | .versions.main = \"$1\" | .prs = {}"; : > out; }
 
 begin 1.2.4; ok "a new tag" "$(go release "$A" v1.2.4 plan)" yes
-ok "a pull request with the new version" "$(is '[.prs.pr1, .versions["version-1.2.4"], .versions.main]')" '["version-1.2.4","1.2.4","1.2.3"]'
+ok "a pull request with the new version" "$(is '[.prs.pr1, .versions["release/v1.2.4"], .versions.main]')" '["release/v1.2.4","1.2.4","1.2.3"]'
 ok "the release waits as a draft without a tag, with its text" "$(is '[.releases["v1.2.4"].isDraft, .releases["v1.2.4"].body, .refs["refs/tags/v1.2.4"]]')" '[true,"mine",null]'
 ok "nothing is built yet" "$(cat out)" ""
 ok "once more: the same pull request" "$(go release "$A" v1.2.4 plan) $(is '.prs | length')" "yes 1"
@@ -87,6 +87,6 @@ begin 1.2.3; change '.releases = {} | del(.refs["refs/tags/v1.2.3"])'; merged 1.
 begin 1.2.4; change '.releases["v1.2.4"].isPrerelease = true'; merged 1.2.4; ok "a pre-release is not the latest" "$(go push "$B" v1.2.4 publish x/a.apk) $(is '.releases["v1.2.4"].latest')" "yes false"
 for v in 1.2.2 1.2.100 1.2 01.2.4 1.2.4-beta; do begin $v; is . > was; ok "$v: refused, and nothing is changed" "$(go release "$A" v$v plan) $(is . | cmp - was && echo same)" "no same"; done
 begin 1.2.4; change '.forbidden = true'; ok "not allowed to open a pull request: says so, and the release stays" "$(go release "$A" v1.2.4 plan) $(grep -c 'Allow GitHub Actions' log) $(is '.releases["v1.2.4"].isDraft')" "no 1 false"
-change '.forbidden = false'; ok "allowed then: works" "$(go release "$A" v1.2.4 plan) $(is '[.prs.pr1, .releases["v1.2.4"].isDraft]')" 'yes ["version-1.2.4",true]'
+change '.forbidden = false'; ok "allowed then: works" "$(go release "$A" v1.2.4 plan) $(is '[.prs.pr1, .releases["v1.2.4"].isDraft]')" 'yes ["release/v1.2.4",true]'
 begin 1.2.4; change '.broken = true'; merged 1.2.4; ok "GitHub does not answer: no second release" "$(go push "$B" v1.2.4 publish x/a.apk)" no
 exit $bad
