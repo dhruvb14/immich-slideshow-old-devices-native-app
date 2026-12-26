@@ -38,6 +38,41 @@ same address and pick its album, with nothing to set up per album.
   so. To be rid of it, disable it on the server or switch it off on the frame.
 - Older servers do not say this: there a source is one album, as before.
 
+**To have new albums come in by themselves, pick the whole server**, not its albums:
+
+| Picked, as the default or in a mix | New photos in its albums | New albums on that server |
+|---|---|---|
+| **All albums**: every server | by themselves | by themselves |
+| A source: the whole server | by themselves | by themselves |
+| One of its albums | by themselves | no |
+
+With only one source on, it is not listed next to its albums: **All albums** says the same.
+
+**To keep a server to its albums**, set `RESTRICT_TO_ENABLED=true` there (off by default).
+Without it, anyone who can open the server can name any other album in the address with
+`?album_id=`. The app does not need that: give it the address without `album_id`. With
+the restriction on, an address that names an album which is not enabled is refused as a
+whole; the frame then says so and keeps what it has. It is no login: a photo whose id is
+known can still be opened.
+
+#### Why it works this way
+
+- **One source is one server**, not one album: one address to enter, one check, and a
+  photo in two albums is saved once. Settings from before stay as they are.
+- **The app takes the whole list and picks from it**, instead of asking for single albums:
+  with the restriction on, one that is no longer enabled would have all of them refused.
+- **"Could not load" is not "gone".** Without a difference, a short failure of Immich
+  would delete an album's photos from every frame. So the server lists an album that
+  failed with `"error": true`, and leaves out one that is disabled.
+- **Albums that are gone are deleted after 3 checks even if they were most of the
+  photos**: the server has said so. Photos that go missing without a word
+  [wait longer](#new-and-removed-photos).
+
+How it came about: [issue #25](https://github.com/dhruvb14/immich-slideshow-old-devices-native-app/issues/25),
+and on the server [#24](https://github.com/damarte/immich-slideshow-old-devices/pull/24) (which
+album a photo is in), [#25](https://github.com/damarte/immich-slideshow-old-devices/issues/25) and
+[#27](https://github.com/damarte/immich-slideshow-old-devices/pull/27) (the restriction).
+
 ## Albums and mixes
 
 *Settings > Album to show* is the default, also after a restart: **All albums**,
