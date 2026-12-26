@@ -2,6 +2,7 @@ package org.immichframe.app;
 
 import android.app.Dialog;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.content.res.ColorStateList;
@@ -10,11 +11,13 @@ import android.util.DisplayMetrics;
 import android.os.Build;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.TouchDelegate;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -206,13 +209,31 @@ class Panel extends Dialog {
         return t;
     }
 
-    TextView toggle(String name, String detail, boolean on, final Change c, Runnable tap) {
-        android.widget.Switch s = new android.widget.Switch(getContext());
+    /** Tapped anywhere it switches. If the row has something to open, only the end with the switch does. */
+    TextView toggle(String name, String detail, boolean on, final Change c, final Runnable tap) {
+        final android.widget.Switch s = new android.widget.Switch(getContext());
         s.setChecked(on);
         s.setContentDescription(name);
         s.setPadding(dp(16), dp(6), 0, dp(6));
         s.setOnCheckedChangeListener((v, is) -> c.to(is ? 1 : 0));
-        return row(name, detail, s, tap);
+        TextView title = row(name, detail, s, tap != null ? tap : s::toggle);
+        View r = (View) s.getParent();
+        r.addOnLayoutChangeListener((v, left, top, right, bottom, a, b, d, e) ->
+                v.setTouchDelegate(new TouchDelegate(new Rect(Math.min(s.getLeft(), right - left - dp(72)), 0, right - left, bottom - top), s)));
+        if (tap == null) {                      /* one switch to a screen reader and a keyboard, not two */
+            s.setFocusable(false);
+            s.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            r.setContentDescription(detail == null ? name : name + ", " + detail);
+            r.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+                @Override public void onInitializeAccessibilityNodeInfo(View v, AccessibilityNodeInfo i) {
+                    super.onInitializeAccessibilityNodeInfo(v, i);
+                    i.setClassName(android.widget.Switch.class.getName());
+                    i.setCheckable(true);
+                    i.setChecked(s.isChecked());
+                }
+            });
+        }
+        return title;
     }
 
     /** minus and plus; holding one goes on, faster with time */
