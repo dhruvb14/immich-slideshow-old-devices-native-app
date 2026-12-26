@@ -31,6 +31,16 @@ press **Re-run failed jobs**. Or build the iPad package on your own Mac with
 `./package.sh`, from the commit of the tag, and add `build/PhotoFrame-1.2.3-ios9.deb`
 to the release with **Edit**. It has no signing key, so it is just as good.
 
+## The source for Cydia
+
+The same run then puts the iPad package on GitHub Pages, at
+<https://dhruvb14.github.io/immich-slideshow-old-devices-native-app/>, where Cydia gets it. That
+needs no pull request and no commit: `pkg/source.py` makes the page from the release's file,
+and `.github/workflows/cydia.yml` publishes it. A pre-release does not go there. To publish
+it again: **Actions**, **Cydia source**, **Run workflow**.
+
+GitHub Pages has to be on, once: **Settings**, **Pages**, **Source: GitHub Actions**.
+
 ## The Android signing key
 
 Android takes an update only when it has the same key as the app already there.
