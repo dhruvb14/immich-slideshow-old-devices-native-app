@@ -612,6 +612,16 @@ final class Store {
     /** there is something to choose between */
     boolean listsAlbums(Source s) { return albumsOf(s).size() > (s.albumsOff.isEmpty() ? 1 : 0); }
 
+    /** That a choice takes in new albums; null where albums are not told apart */
+    String noteOf(String choice) {
+        for (Source s : sources)
+            if (choice.equals(s.id) && listsAlbums(s))
+                return s.albumsOff.isEmpty() ? "All its albums, new ones too" : "Its albums that are on, new ones too";
+            else if (choice.equals(ALL) && s.on && listsAlbums(s))
+                return "New albums too";
+        return null;
+    }
+
     /** The sources, each followed by its albums if there is a choice: {source} or {source, album} */
     List<Object[]> rows(boolean alsoOff) {
         List<Object[]> l = new ArrayList<>();

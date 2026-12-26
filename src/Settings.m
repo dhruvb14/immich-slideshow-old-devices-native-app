@@ -88,7 +88,12 @@ static NSString *choiceAt(NSArray *row) { return row.count > 1 ? albumChoice(row
 - (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s { return s == 0 ? @"Name" : s == 1 ? @"Albums in this mix" : nil; }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)p
 {
-	UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:0 reuseIdentifier:nil];
+	NSString *note = p.section == 1 && _rows[p.row].count == 1 ? [_store noteOf:choiceAt(_rows[p.row])] : nil;
+	UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:note ? UITableViewCellStyleSubtitle : 0 reuseIdentifier:nil];
+	if (note) {
+		c.detailTextLabel.text = note;
+		c.detailTextLabel.textColor = [UIColor grayColor];
+	}
 	if (p.section == 0) {
 		c.selectionStyle = UITableViewCellSelectionStyleNone;
 		[c.contentView addSubview:_name];
@@ -610,7 +615,12 @@ static double pausedUntil(Store *store)
 		if (r >= (NSInteger)all.count)
 			return [self cell:@"New mix\u2026" detail:nil toggle:0 on:NO];
 		BOOL on = [all[r] isEqual:[_store usable:_store.showDefault]];
-		UITableViewCell *c = [self cell:[_store nameOf:all[r]] detail:on ? @"\u2713 default" : nil toggle:0 on:NO];
+		NSMutableArray *about = [NSMutableArray new];
+		if (on)
+			[about addObject:@"\u2713 default"];
+		if ([_store noteOf:all[r]])
+			[about addObject:[_store noteOf:all[r]]];
+		UITableViewCell *c = [self cell:[_store nameOf:all[r]] detail:about.count ? [about componentsJoinedByString:@" \u00b7 "] : nil toggle:0 on:NO];
 		if ([self mixAt:r])
 			c.accessoryType = UITableViewCellAccessoryDetailButton;
 		return c;

@@ -313,6 +313,11 @@ int main(int c, char **v) { @autoreleasepool {
 	OK(([s.showDefault isEqual:[x.sid stringByAppendingString:@"/d1"]] && [s.mixes[0].sids isEqual:@[[x.sid stringByAppendingString:@"/tag:Cats"]]] && check(s) && count(s) == 3), "another address: the same album stays picked");
 	y = [s addSourceNamed:@"Old" url:[url stringByAppendingString:@"&albums=&n=2"]];
 	OK(check(s) && s.choices.count == 6 && SHOWN(y.sid) == 2 && SHOWN(@"all") == 9 && SHOWN(x.sid) == 7, "with a second server: each as a whole too");
+	OK(([[s noteOf:x.sid] isEqual:@"All its albums, new ones too"] && [[s noteOf:@"all"] isEqual:@"New albums too"] && ![s noteOf:y.sid] && ![s noteOf:[x.sid stringByAppendingString:@"/d1"]]), "and the lists say what takes in new albums");
+	s.showNow = nil; s.showDefault = x.sid; [s save];
+	set(@"n=12&albums=d1.Dogs.0.3_tag:Cats.Cats.4.8_n1.New.8.12");
+	OK(check(s) && [s.showing isEqual:x.sid] && count(s) == 11, "a whole server picked: an album added there comes in by itself");
+	set(@"n=8&albums=d1.Dogs.0.3_tag:Cats.Cats.4.8");
 	[s removeSource:x];
 	OK(!s.mixes.count && [s.showing isEqual:@"all"], "a source that goes takes its albums from the mixes");
 

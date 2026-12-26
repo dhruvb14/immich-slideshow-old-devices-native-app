@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- Only this page's own style and script: test/page.py update writes their hashes -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-X7O8Vf6qrkjze78DZJQCQu4OqexQIKvugE+vmxH58ZM='; script-src 'sha256-Ls0+SRGwx2px6vCfit42XB7hsAmU0J37TXQ7CDeBrGo='; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-X7O8Vf6qrkjze78DZJQCQu4OqexQIKvugE+vmxH58ZM='; script-src 'sha256-DswtsReMW0PeWx9s9KmMQ7gI8ZucmfFbVLRdmXzsh1Y='; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Photo Frame</title>
 <link rel="icon" href="data:,">
@@ -195,6 +195,11 @@ const bytes = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.round(n / 1e6)
 const when = t => new Date(t).toLocaleString(undefined, {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
 const host = u => { try { return new URL(u).hostname; } catch (e) { return u; } };
 const several = (s, x) => x.albums.length > ((s.albumsOff || []).length ? 0 : 1);
+const note = id => {            /* that a choice takes in new albums */
+	const some = s => { const x = state.sources.find(y => y.id === s.id); return x && several(s, x); };
+	const s = settings.sources.find(x => x.id === id);
+	return s ? some(s) && ((s.albumsOff || []).length ? 'Its albums that are on, new ones too' : 'All its albums, new ones too') : id === 'all' && settings.sources.some(x => x.enabled && some(x)) && 'New albums too';
+};
 const long = s => s >= 172800 ? plural(Math.floor(s / 86400), 'day') : s >= 7200 ? plural(Math.floor(s / 3600), 'hour') : plural(Math.floor(s / 60), 'minute');
 
 /* ---- pages: '' is the first; the others are named in the address, so Back works ---- */
@@ -241,8 +246,8 @@ const pages = {
 				'The address of an immich-slideshow server, as you would open it in a browser. Tap a source to change or delete it. One that is off is neither shown nor checked.'
 				+ (settings.sources.some(albums) ? ' Below a server that offers several albums are its albums: switch off those this frame should not have.' : '')),
 			group('Album to show', [st.albums.map(a => {
-				const mix = settings.mixes.find(m => m.id === a.id), on = settings.show === a.id;
-				const r = h('div', {className: 'row taps', onclick: () => change({show: a.id})}, h('button', {type: 'button', className: 'words'}, a.name, on && h('small', {}, '\u2713 default')),
+				const mix = settings.mixes.find(m => m.id === a.id), about = [settings.show === a.id && '\u2713 default', note(a.id)].filter(Boolean).join(' \u00b7 ');
+				const r = h('div', {className: 'row taps', onclick: () => change({show: a.id})}, h('button', {type: 'button', className: 'words'}, a.name, about && h('small', {}, about)),
 					mix && h('button', {type: 'button', className: 'plain', onclick: e => { e.stopPropagation(); location.hash = 'mix/' + a.id; }}, 'Change'));
 				return r;
 			}), settings.mixes.filter(m => !st.albums.some(a => a.id === m.id)).map(m => row(m.name, {detail: 'All its sources are off', go: 'mix/' + m.id})),
@@ -321,7 +326,7 @@ const pages = {
 				return {mixes: c.mixes};
 			});
 		};
-		return [m ? 'Change mix' : 'New mix', [group(null, a), group('Albums in this mix', boxes.map(([s, i]) => h('div', {className: 'row taps' + (s.of ? ' sub' : ''), onclick: () => i.click()}, words(s.name), i))),
+		return [m ? 'Change mix' : 'New mix', [group(null, a), group('Albums in this mix', boxes.map(([s, i]) => h('div', {className: 'row taps' + (s.of ? ' sub' : ''), onclick: () => i.click()}, words(s.name, !s.of && note(s.id)), i))),
 			m && group(null, row('Delete this mix', {cls: 'red', tap: () => { if (confirm('Delete the mix \u201c' + m.name + '\u201d? Its albums stay.')) saveLists(c => Object.assign({mixes: c.mixes.filter(x => x.id !== id)}, c.show === id && {show: 'all'})); }}))], save];
 	},
 

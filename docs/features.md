@@ -46,6 +46,7 @@ same address and pick its album, with nothing to set up per album.
 | A source: the whole server | by themselves | by themselves |
 | One of its albums | by themselves | no |
 
+The lists say so below its name: "All its albums, new ones too".
 With only one source on, it is not listed next to its albums: **All albums** says the same.
 
 **To keep a server to its albums**, set `RESTRICT_TO_ENABLED=true` there (off by default).

@@ -155,7 +155,8 @@ final class SettingsPanel extends Panel {
                 change.setFocusable(true);
                 change.setOnClickListener(v -> new MixPanel(this, m).show());
             }
-            row(store.nameOf(c), c.equals(def) ? "\u2713 default" : null, change, () -> {
+            String note = store.noteOf(c);
+            row(store.nameOf(c), c.equals(def) ? "\u2713 default" + (note == null ? "" : " \u00b7 " + note) : note, change, () -> {
                 store.showDefault = c;
                 store.showNow = null;
                 store.save();

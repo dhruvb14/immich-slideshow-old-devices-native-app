@@ -558,6 +558,16 @@ static BOOL isID(NSString *s)
 - (BOOL)album:(Album *)album isOnIn:(Source *)source { return ![source.albumsOff containsObject:album.aid]; }
 - (BOOL)listsAlbums:(Source *)source { return [self albumsOf:source].count > (source.albumsOff.count ? 0 : 1); }
 
+- (NSString *)noteOf:(NSString *)choice
+{
+	for (Source *s in _sources)
+		if ([choice isEqual:s.sid] && [self listsAlbums:s])
+			return s.albumsOff.count ? @"Its albums that are on, new ones too" : @"All its albums, new ones too";
+		else if ([choice isEqual:@"all"] && s.enabled && [self listsAlbums:s])
+			return @"New albums too";
+	return nil;
+}
+
 - (void)album:(Album *)album of:(Source *)source on:(BOOL)on
 {
 	NSMutableArray *off = [source.albumsOff ?: @[] mutableCopy];

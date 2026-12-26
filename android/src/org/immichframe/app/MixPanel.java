@@ -34,7 +34,7 @@ final class MixPanel extends Panel {
         name = field("Name, for example Everyone", typed, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         section("Albums in this mix");
         for (final Object[] r : store.rows(true)) {
-            android.widget.TextView title = row((picked.contains(choice(r)) ? "\u2713 " : "") + name(r), null, null, () -> {
+            android.widget.TextView title = row((picked.contains(choice(r)) ? "\u2713 " : "") + name(r), r.length > 1 ? null : store.noteOf(choice(r)), null, () -> {
                 if (!picked.remove(choice(r))) {
                     /* a whole source or some of its albums, not both */
                     for (Object[] o : store.rows(true))

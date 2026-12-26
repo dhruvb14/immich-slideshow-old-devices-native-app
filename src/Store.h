@@ -52,6 +52,7 @@ extern NSString *const StoreChanged;   /* posted on the main thread */
 - (BOOL)album:(Album *)album isOnIn:(Source *)source;
 - (void)album:(Album *)album of:(Source *)source on:(BOOL)on;
 - (BOOL)listsAlbums:(Source *)source;           /* there is something to choose between */
+- (NSString *)noteOf:(NSString *)choice;        /* that it takes in new albums; nil where albums are not told apart */
 - (NSString *)statusOf:(Album *)album in:(Source *)source;
 NSString *albumChoice(Source *source, Album *album);
 

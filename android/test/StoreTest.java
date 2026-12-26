@@ -344,6 +344,11 @@ public class StoreTest {
         ok(s.showDefault.equals(h.id + "/d1") && s.mixes.get(0).sources.equals(Arrays.asList(h.id + "/tag:Cats")) && check(s) && count(s) == 3, "another address: the same album stays picked");
         Store.Source old = s.add("Old", url + "&albums=&n=2");
         ok(check(s) && s.choices().size() == 6 && shown(s, old.id) == 2 && shown(s, "all") == 9 && shown(s, h.id) == 7, "with a second server: each as a whole too");
+        ok("All its albums, new ones too".equals(s.noteOf(h.id)) && "New albums too".equals(s.noteOf("all")) && s.noteOf(old.id) == null && s.noteOf(h.id + "/d1") == null, "and the lists say what takes in new albums");
+        s.showNow = null; s.showDefault = h.id; s.save();
+        set("n=12&albums=d1.Dogs.0.3_tag:Cats.Cats.4.8_n1.New.8.12");
+        ok(check(s) && s.showing().equals(h.id) && count(s) == 11, "a whole server picked: an album added there comes in by itself");
+        set("n=8&albums=d1.Dogs.0.3_tag:Cats.Cats.4.8");
         s.remove(h);
         ok(s.mixes.isEmpty() && s.showing().equals("all"), "a source that goes takes its albums from the mixes");
 
