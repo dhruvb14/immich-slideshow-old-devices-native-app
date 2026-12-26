@@ -61,13 +61,13 @@ top() { sh_ dumpsys activity activities | grep -E "mFocusedActivity|mResumedActi
 others() { sh_ cat /data/data/$PKG/files/app.log | awk -v but="on purpose${1:+|$1}" '/crashed:/ {n = $0 ~ but ? 0 : 30} n-- > 0 {print; bad = 1} END {exit bad}'; }
 front() { top | grep "${1:-$PKG}/" >/dev/null; }
 within() { local i; for i in $(seq "$1"); do if front && [ "$(pid)" != "${2:-}" ]; then echo "     ($i s)"; return 0; fi; sleep 1; done; return 1; }
-at() {          # at TEXT [switch]: where the last thing is that starts with it, or the switch after it
+at() {          # at TEXT [switch]: where the last thing is that starts with it, or its switch: the whole row, if it opens nothing
 	sh_ "cd /data/local/tmp; rm -f ui.xml; uiautomator dump /data/local/tmp/ui.xml > ui.txt 2>&1; cat ui.xml 2>/dev/null" | python3 -c '
 import re, sys, xml.etree.ElementTree as E
 try: all = list(E.fromstring(sys.stdin.read()).iter("node"))
 except E.ParseError: all = []
-at = [i for i, n in enumerate(all) if re.match(sys.argv[1], n.get("text", ""), re.I)][-1:]
-if at and sys.argv[2:]: at = [i for i in range(at[0], len(all)) if all[i].get("checkable") == "true"][:1]
+on = sys.argv[2:]
+at = [i for i, n in enumerate(all) if re.match(sys.argv[1], n.get("content-desc" if on else "text", ""), re.I) and (not on or n.get("checkable") == "true")][-1:]
 if at: a, b, c, d = map(int, re.findall(r"\d+", all[at[0]].get("bounds"))); print((a + c) // 2, (b + d) // 2)' "$@"
 }
 tap() {         # tap TEXT [switch]
