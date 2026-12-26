@@ -25,7 +25,7 @@ for f in $(sort -u "$tmp/first/changed.txt" "$out/changed.txt"); do
 		echo "::warning::$device: $f differed in one of two runs only; not changed"
 	elif { [ ! -f "$a" ] && [ ! -f "$b" ]; } || { [ -f "$a" ] && [ -f "$b" ] && same "$a" "$b"; }; then
 		mkdir -p "$new"; echo "$f" >> "$new/changed.txt"; n=$((n + 1)); [ ! -f "$b" ] || cp "$b" "$new/"
-	else echo "::error::$device: $f is different each time"; bad=1; fi
+	else echo "::error::$device: $f is different each time"; bad=1; [ ! -f "$a" ] || { mkdir -p "$out/first"; cp "$a" "$out/first/"; }; fi
 done
 [ $bad = 0 ] || { rm -rf "${new:?}"; exit 1; }
 [ $n != 0 ] || exit 0
