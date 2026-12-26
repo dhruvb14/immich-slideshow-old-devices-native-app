@@ -39,6 +39,7 @@ Nothing to build, no computer and no developer account: both install on the tabl
 - Checks for new photos on a schedule and removes the ones you removed
 - Any number of sources, added, changed and switched off on the device
 - Pin one album, show them all, or save mixes of several
+- One server can feed several frames: its albums appear by themselves, and each frame shows the ones you pick (needs a server newer than 2.4.0)
 - Storage limit: albums that do not fit are streamed ahead, thousands of photos deep
 - Says so when a server has been away for 15 minutes, unless you turn that off
 - Slide time, crossfade, shuffle, and a black screen at night

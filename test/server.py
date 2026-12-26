@@ -2,7 +2,14 @@
 import sys, json, threading, zlib, struct
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
-S = dict(n="5", manifest="1", down="0", bad="", trunc="")
+S = dict(n="5", manifest="1", down="0", bad="", trunc="", albums="", fail="")
+def listing(spec, fail):
+    """As manifest.php lists albums: spec is ID.NAME.FROM.TO, joined by _, and fail an id that could not be loaded."""
+    albums, of = [], {}
+    for a, name, lo, hi in (x.split(".") for x in spec.split("_")):
+        albums.append(dict(id=a, name=name, **({"error": True} if a == fail else {})))
+        for i in range(int(lo), int(hi)) if a != fail else (): of.setdefault("photo-%03d" % i, []).append(a)
+    return json.dumps(dict(photos=[dict(id=i, orientation="landscape", albums=of[i]) for i in sorted(of)], albums=albums)).encode()
 JPEG = b"\xff\xd8" + b"x" * 5000 + b"\xff\xd9"
 def picture(asset, w, h):
     """A photo for test/screens.sh: a gradient in a colour of its own, on black like the real server's."""
@@ -29,6 +36,8 @@ class H(BaseHTTPRequestHandler):
         photos = json.dumps([dict(id="photo-%03d" % i, orientation="landscape") for i in range(int(q.get("n", S["n"])))])
         if u.path == "/frame/manifest.php" and S["manifest"] == "1":
             if q.get("album_id") != "a1": return self.out(400, b"{}")
+            spec = q.get("albums", S["albums"])
+            if spec: return self.out(200, listing(spec, S["fail"]), "application/json")
             return self.out(200, ('{"photos":%s}' % photos).encode(), "application/json")
         if u.path == "/frame/": return self.out(200, ("<html>initSlideshow({\n photos: %s,\n duration: 5 })" % photos).encode())
         if u.path == "/frame/proxy.php":

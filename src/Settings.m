@@ -8,6 +8,21 @@ enum { SOURCES, SHOW, STORAGE, SLIDESHOW, SYNC, NIGHT, LEAVE, HOME, REMOTE, SECT
 /* control tags; a source's switch is SOURCE_TAG + its row */
 enum { T_SECONDS = 1, T_FADE, T_SHUFFLE, T_SYNC, T_NIGHT, T_FROM, T_TO, T_LIMIT, T_OFFLINE, T_REMOTE, T_HOME, SOURCE_TAG = 1000 };
 
+/* The sources, each followed by its albums if there is a choice: [source] or [source, album] */
+static NSArray<NSArray *> *sourceRows(Store *store, BOOL alsoOff)
+{
+	NSMutableArray *a = [NSMutableArray new];
+	for (Source *s in store.sources) {
+		[a addObject:@[s]];
+		if ([store listsAlbums:s] && (alsoOff || s.enabled))
+			for (Album *b in [store albumsOf:s])
+				[a addObject:@[s, b]];
+	}
+	return a;
+}
+
+static NSString *choiceAt(NSArray *row) { return row.count > 1 ? albumChoice(row[0], row[1]) : [row[0] sid]; }
+
 /* Name and sources of one mix */
 @interface MixController : UITableViewController
 - (instancetype)initWithStore:(Store *)store mix:(Mix *)mix;
@@ -16,6 +31,7 @@ enum { T_SECONDS = 1, T_FADE, T_SHUFFLE, T_SYNC, T_NIGHT, T_FROM, T_TO, T_LIMIT,
 	Store *_store;
 	Mix *_mix;
 	NSMutableSet *_picked;
+	NSArray<NSArray *> *_rows;
 	UITextField *_name;
 	BOOL _new;
 }
@@ -26,6 +42,7 @@ enum { T_SECONDS = 1, T_FADE, T_SHUFFLE, T_SYNC, T_NIGHT, T_FROM, T_TO, T_LIMIT,
 		_new = !mix;
 		_mix = mix ?: [Mix new];
 		_picked = [NSMutableSet setWithArray:mix.sids ?: @[]];
+		_rows = sourceRows(store, YES);
 		_name = [[UITextField alloc] initWithFrame:CGRectMake(20, 0, 480, 44)];
 		_name.placeholder = @"Name, for example Everyone";
 		_name.text = mix.name;
@@ -44,11 +61,14 @@ enum { T_SECONDS = 1, T_FADE, T_SHUFFLE, T_SYNC, T_NIGHT, T_FROM, T_TO, T_LIMIT,
 - (void)store
 {
 	NSMutableArray *sids = [NSMutableArray new], *names = [NSMutableArray new];
-	for (Source *s in _store.sources)
-		if ([_picked containsObject:s.sid]) {
-			[sids addObject:s.sid];
-			[names addObject:s.name];
+	for (NSArray *r in _rows)
+		if ([_picked containsObject:choiceAt(r)]) {
+			[sids addObject:choiceAt(r)];
+			[names addObject:[r.lastObject name]];
 		}
+	for (NSString *i in _mix.sids)          /* albums the server does not offer now: they may come back */
+		if ([_picked containsObject:i] && ![sids containsObject:i])
+			[sids addObject:i];
 	if (!sids.count) {
 		UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Pick at least one album" message:nil preferredStyle:UIAlertControllerStyleAlert];
 		[a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
@@ -64,18 +84,24 @@ enum { T_SECONDS = 1, T_FADE, T_SHUFFLE, T_SYNC, T_NIGHT, T_FROM, T_TO, T_LIMIT,
 	[self close];
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return _new ? 2 : 3; }
-- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return s == 1 ? _store.sources.count : 1; }
+- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return s == 1 ? _rows.count : 1; }
 - (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s { return s == 0 ? @"Name" : s == 1 ? @"Albums in this mix" : nil; }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)p
 {
-	UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:0 reuseIdentifier:nil];
+	NSString *note = p.section == 1 && _rows[p.row].count == 1 ? [_store noteOf:choiceAt(_rows[p.row])] : nil;
+	UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:note ? UITableViewCellStyleSubtitle : 0 reuseIdentifier:nil];
+	if (note) {
+		c.detailTextLabel.text = note;
+		c.detailTextLabel.textColor = [UIColor grayColor];
+	}
 	if (p.section == 0) {
 		c.selectionStyle = UITableViewCellSelectionStyleNone;
 		[c.contentView addSubview:_name];
 	} else if (p.section == 1) {
-		Source *s = _store.sources[p.row];
-		c.textLabel.text = s.name;
-		c.accessoryType = [_picked containsObject:s.sid] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+		NSArray *r = _rows[p.row];
+		c.textLabel.text = [r.lastObject name];
+		c.indentationLevel = r.count > 1 ? 2 : 0;
+		c.accessoryType = [_picked containsObject:choiceAt(r)] ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
 	} else {
 		c.textLabel.text = @"Delete this mix";
 		c.textLabel.textColor = [UIColor redColor];
@@ -86,11 +112,15 @@ enum { T_SECONDS = 1, T_FADE, T_SHUFFLE, T_SYNC, T_NIGHT, T_FROM, T_TO, T_LIMIT,
 {
 	[t deselectRowAtIndexPath:p animated:YES];
 	if (p.section == 1) {
-		NSString *sid = _store.sources[p.row].sid;
-		if ([_picked containsObject:sid])
-			[_picked removeObject:sid];
-		else
-			[_picked addObject:sid];
+		NSString *c = choiceAt(_rows[p.row]);
+		if ([_picked containsObject:c]) {
+			[_picked removeObject:c];
+		} else {                /* a whole source or some of its albums, not both */
+			for (NSArray *r in _rows)
+				if (r[0] == _rows[p.row][0] && (r.count > 1) != ([_rows[p.row] count] > 1))
+					[_picked removeObject:choiceAt(r)];
+			[_picked addObject:c];
+		}
 		[t reloadData];
 	} else if (p.section == 2) {
 		[_store.mixes removeObject:_mix];
@@ -317,6 +347,8 @@ static NSString *const brokerKeys[] = {@"host", @"port", @"user", @"password", @
 
 @implementation SettingsController {
 	Store *_store;
+	NSArray<NSArray *> *_rows;      /* of SOURCES, and of SHOW: as drawn, since a check can change them */
+	NSArray<NSString *> *_choices;
 	NSMutableDictionary<NSNumber *, UILabel *> *_values;
 	BOOL _sure;             /* about a new token */
 }
@@ -439,8 +471,12 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 			[self editBroker:YES];
 		[self performSelector:@selector(refresh) withObject:nil afterDelay:0.4];
 		return;
-	} else if (row >= 0 && row < (NSInteger)_store.sources.count) {
-		_store.sources[row].enabled = s.on;
+	} else if (row >= 0 && row < (NSInteger)_rows.count) {
+		Source *source = _rows[row][0];
+		if (_rows[row].count > 1)
+			[_store album:_rows[row][1] of:source on:s.on];
+		else
+			source.enabled = s.on;
 		if (s.on && self.syncNow)
 			self.syncNow();
 		[self performSelector:@selector(refresh) withObject:nil afterDelay:0.4];
@@ -500,8 +536,12 @@ static double pausedUntil(Store *store)
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s
 {
 	switch (s) {
-	case SOURCES:   return _store.sources.count + 1;
-	case SHOW:      return _store.choices.count + 1;
+	case SOURCES:
+		_rows = sourceRows(_store, NO);
+		return _rows.count + 1;
+	case SHOW:
+		_choices = _store.choices;
+		return _choices.count + 1;
 	case STORAGE:   return 2;
 	case SLIDESHOW: return 3;
 	case SYNC:      return 3;
@@ -529,8 +569,13 @@ static double pausedUntil(Store *store)
 
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s
 {
-	if (s == SOURCES)
-		return @"The address of an immich-slideshow server, as you would open it in Safari. Tap a source to change or delete it. One that is off is neither shown nor checked.";
+	if (s == SOURCES) {
+		NSString *more = @"";
+		for (Source *x in _store.sources)
+			if (x.enabled && [_store listsAlbums:x])
+				more = @" Below a server that offers several albums are its albums: switch off those this frame should not have.";
+		return [@"The address of an immich-slideshow server, as you would open it in Safari. Tap a source to change or delete it. One that is off is neither shown nor checked." stringByAppendingString:more];
+	}
 	if (s == SHOW)
 		return @"The default, also after a restart. To show another one just for now, tap the photo, then Albums. A mix combines several.";
 	if (s == STORAGE)
@@ -552,18 +597,30 @@ static double pausedUntil(Store *store)
 	NSInteger r = p.row;
 	switch (p.section) {
 	case SOURCES:
-		if (r < (NSInteger)_store.sources.count) {
-			Source *s = _store.sources[r];
+		if (r < (NSInteger)_rows.count) {
+			Source *s = _rows[r][0];
+			if (_rows[r].count > 1) {
+				Album *b = _rows[r][1];
+				UITableViewCell *c = [self cell:b.name detail:[_store statusOf:b in:s] toggle:SOURCE_TAG + r on:[_store album:b isOnIn:s]];
+				c.indentationLevel = 2;
+				c.selectionStyle = UITableViewCellSelectionStyleNone;
+				return c;
+			}
 			return [self cell:s.name detail:[NSString stringWithFormat:@"%@ \u00b7 %@", [NSURL URLWithString:s.url].host, [_store statusOf:s]]
 				   toggle:SOURCE_TAG + r on:s.enabled];
 		}
 		return [self cell:@"Add a source\u2026" detail:nil toggle:0 on:NO];
 	case SHOW: {
-		NSArray *all = _store.choices;
+		NSArray *all = _choices;
 		if (r >= (NSInteger)all.count)
 			return [self cell:@"New mix\u2026" detail:nil toggle:0 on:NO];
 		BOOL on = [all[r] isEqual:[_store usable:_store.showDefault]];
-		UITableViewCell *c = [self cell:[_store nameOf:all[r]] detail:on ? @"\u2713 default" : nil toggle:0 on:NO];
+		NSMutableArray *about = [NSMutableArray new];
+		if (on)
+			[about addObject:@"\u2713 default"];
+		if ([_store noteOf:all[r]])
+			[about addObject:[_store noteOf:all[r]]];
+		UITableViewCell *c = [self cell:[_store nameOf:all[r]] detail:about.count ? [about componentsJoinedByString:@" \u00b7 "] : nil toggle:0 on:NO];
 		if ([self mixAt:r])
 			c.accessoryType = UITableViewCellAccessoryDetailButton;
 		return c;
@@ -628,7 +685,7 @@ static double pausedUntil(Store *store)
 
 - (Mix *)mixAt:(NSInteger)row
 {
-	NSArray *all = _store.choices;
+	NSArray *all = _choices;
 	for (Mix *m in _store.mixes)
 		if (row < (NSInteger)all.count && [m.mid isEqual:all[row]])
 			return m;
@@ -644,7 +701,7 @@ static double pausedUntil(Store *store)
 {
 	[t deselectRowAtIndexPath:p animated:YES];
 	if (p.section == SHOW) {
-		NSArray *all = _store.choices;
+		NSArray *all = _choices;
 		if (p.row >= (NSInteger)all.count)
 			return [self editMix:nil];
 		_store.showDefault = all[p.row];
@@ -652,7 +709,10 @@ static double pausedUntil(Store *store)
 		[_store save];
 		[self refresh];
 	} else if (p.section == SOURCES) {
-		[self edit:p.row < (NSInteger)_store.sources.count ? _store.sources[p.row] : nil];
+		if (p.row >= (NSInteger)_rows.count)
+			[self edit:nil];
+		else if (_rows[p.row].count == 1)
+			[self edit:_rows[p.row][0]];
 	} else if (p.section == SYNC && p.row == 1) {
 		if (self.syncNow)
 			self.syncNow();

@@ -52,6 +52,8 @@ public class StoreTest {
         }
         return all.size();
     }
+    static int shown(Store s, String choice) { s.showNow = choice; return count(s); }
+    static int here(Store s) { return ((Number) ((Map<?, ?>) s.sourceStates().get(0)).get("photos")).intValue(); }
     static String last;
     static Calendar at(int h, int m) { Calendar c = Calendar.getInstance(); c.set(Calendar.HOUR_OF_DAY, h); c.set(Calendar.MINUTE, m); return c; }
     static byte[] utf(String s) { return s.getBytes(java.nio.charset.StandardCharsets.UTF_8); }
@@ -62,6 +64,7 @@ public class StoreTest {
         return Remote.makesRoom(p, Arrays.asList(stages), peer);
     }
 
+    @SuppressWarnings({"unchecked", "rawtypes"})
     public static void main(String[] v) throws Exception {
         port = v[0];
         File dir = new File(v[1]);
@@ -291,6 +294,76 @@ public class StoreTest {
         String mid = s.showing();
         s = open(hand);
         ok(s.showing().equals(mid) && s.mixes.get(0).sources.size() == 2, "the same after a restart");
+        /* a server that says which albums it offers */
+        set("manifest=1&down=0&n=8&bad=&trunc=");
+        File many = new File(dir + "-albums");
+        String url = "http://127.0.0.1:" + port + "/frame/?album_id=a1";
+        s = open(many);
+        Store.Source h = s.add("", url);
+        String sid = h.id, dogs = sid + "/d1", cats = sid + "/tag:Cats";
+        ok(check(s) && count(s) == 8 && s.choices().equals(Arrays.asList("all", sid)) && !s.listsAlbums(h), "an older server: one album, as before");
+        set("albums=d1.Dogs.0.5_tag:Cats.Cats.4.8");
+        ok(check(s) && s.albumsOf(h).size() == 2 && s.choices().equals(Arrays.asList("all", dogs, cats)) && s.nameOf(dogs).equals("Dogs"), "it says its albums: there to pick, by name, without setting anything up");
+        ok(shown(s, dogs) == 5 && shown(s, cats) == 4 && shown(s, null) == 8 && s.countFor(1024, 768) == 8, "each shows its own photos, one that is in both comes once in all");
+        ok(s.statusOf(h, s.albumsOf(h).get(1)).equals("4 photos"), "and what is told about one");
+        ok(s.change((Map) Json.parse("{\"mixes\": [{\"id\": \"M\", \"name\": \"Mix\", \"sources\": [\"" + cats + "\"]}], \"show\": \"" + dogs + "\"}")) == null && s.showing().equals(dogs) && shown(s, "M") == 4, "an album in a mix, and as the default");
+        s.showNow = null;
+        s = open(many); h = s.sources.get(0);
+        ok(s.showing().equals(dogs) && count(s) == 5 && s.mixes.size() == 1, "all that after a restart, without the server");
+        showAll(s); s.showNow = cats; s.shown(s.photosFor(1024, 768).get(0)); s.showNow = null;
+        ok(count(s) == 5 && shown(s, cats) >= 2 && shown(s, cats) <= 3, "a new round of one album leaves the round of the other");
+        s.showNow = null;
+
+        set("fail=d1");
+        for (int i = 0; i < 30; i++) check(s);
+        ok(count(s) == 5 && s.choices().equals(Arrays.asList("all", dogs, cats, "M")) && s.nameOf(dogs).equals("Dogs") && s.statusOf(h).endsWith("the server cannot load Dogs now"), "an album that cannot be loaded, 30 checks long: its photos stay");
+        s = open(many); h = s.sources.get(0);
+        ok(check(s) && count(s) == 5, "also across a restart");
+        set("fail=&albums=d1.Dogs.0.3_tag:Cats.Cats.4.8");
+        check(s);
+        ok(count(s) == 3 && here(s) == 8 && !s.statusOf(h).endsWith("now"), "back, with 2 photos less: those are no longer shown");
+        check(s); check(s);
+        ok(here(s) == 7, "and deleted after 3 checks, but not the one that is in the other album");
+
+        set("albums=tag:Cats.Cats.6.8");        /* 5 of 7 go */
+        check(s);
+        ok(!s.choices().contains(dogs) && s.showing().equals("all") && s.showDefault.equals(dogs), "an album switched off on the server is no longer offered: all take its place");
+        check(s); check(s);
+        ok(here(s) == 4, "its photos are gone after 3 checks, also when they were most; an album that shrank keeps its for longer");
+        set("albums=d1.Dogs.0.3_tag:Cats.Cats.4.8");
+        ok(check(s) && s.showing().equals(dogs) && count(s) == 3, "back on the server: the default again");
+
+        h.set(s.albumsOf(h).get(0), false); s.save();
+        ok(s.choices().equals(Arrays.asList("all", cats, "M")) && s.showing().equals("all") && count(s) <= 4 && s.countFor(1024, 768) == 4, "switched off on this frame: not shown at once");
+        s = open(many); h = s.sources.get(0);
+        check(s); check(s); check(s);
+        ok(h.albumsOff.equals(Arrays.asList("d1")) && here(s) == 4 && s.statusOf(h, s.albumsOf(h).get(0)).equals("Off"), "and its photos go");
+        h.set(s.albumsOf(h).get(0), true);
+        ok(check(s) && count(s) == 3, "and on again");
+        s.move(h, url + "&x=1");
+        ok(s.showDefault.equals(h.id + "/d1") && s.mixes.get(0).sources.equals(Arrays.asList(h.id + "/tag:Cats")) && check(s) && count(s) == 3, "another address: the same album stays picked");
+        Store.Source old = s.add("Old", url + "&albums=&n=2");
+        ok(check(s) && s.choices().size() == 6 && shown(s, old.id) == 2 && shown(s, "all") == 9 && shown(s, h.id) == 7, "with a second server: each as a whole too");
+        ok("All its albums, new ones too".equals(s.noteOf(h.id)) && "New albums too".equals(s.noteOf("all")) && s.noteOf(old.id) == null && s.noteOf(h.id + "/d1") == null, "and the lists say what takes in new albums");
+        s.showNow = null; s.showDefault = h.id; s.save();
+        set("n=12&albums=d1.Dogs.0.3_tag:Cats.Cats.4.8_n1.New.8.12");
+        ok(check(s) && s.showing().equals(h.id) && count(s) == 11, "a whole server picked: an album added there comes in by itself");
+        set("n=8&albums=d1.Dogs.0.3_tag:Cats.Cats.4.8");
+        s.remove(h);
+        ok(s.mixes.isEmpty() && s.showing().equals("all"), "a source that goes takes its albums from the mixes");
+
+        set("albums=d1.Dogs.0.30_c1.Cats.30.60");
+        s = open(new File(dir + "-part"));
+        h = s.add("", url);
+        s.limitMB = 0.101;
+        ok(check(s) && s.streaming() && s.countFor(1024, 768) == 10, "more than fits: streaming ahead");
+        s.showNow = h.id + "/c1";
+        ok(s.wantsMore() && check(s) && s.countFor(1024, 768) == 10 && !s.wantsMore(), "an album just picked, of which nothing was here: it comes");
+        int got = 0;
+        for (int i = 0; i < 3; i++) { got += play(s, 10); check(s); }
+        ok(got == 30, "and all of its 30 photos come by, none of the others' (" + got + ")");
+        set("albums=");
+
         final int R = Remote.READING, W = Remote.WRONG, G = Remote.GOOD;
         ok(room("", "a") == -1 && room("aaa", "a", G, G, G) == -1 && room("aaaa", "b", G, G, G, G) == -1, "connections: room");
         ok(room("aaaa", "a", G, R, W, R) == 1 && room("aaaa", "a", G, G, W, G) == -2, "4 for each address: its oldest that has not said who it is goes, or the new one");

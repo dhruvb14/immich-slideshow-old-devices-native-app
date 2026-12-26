@@ -209,6 +209,9 @@ class Panel extends Dialog {
         return t;
     }
 
+    /** An album below its source, by the view of its title */
+    void indent(TextView title) { ((View) title.getParent()).setPadding(dp(20), 0, 0, 0); }
+
     /** Tapped anywhere it switches. If the row has something to open, only the end with the switch does. */
     TextView toggle(String name, String detail, boolean on, final Change c, final Runnable tap) {
         final android.widget.Switch s = new android.widget.Switch(getContext());

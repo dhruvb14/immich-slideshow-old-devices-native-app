@@ -142,7 +142,7 @@ void UIGraphicsEndImageContext(void);
 @interface UITableViewCell : UIView
 - (instancetype)initWithStyle:(NSInteger)s reuseIdentifier:(nullable NSString *)r;
 @property(readonly, nullable) UILabel *textLabel, *detailTextLabel; @property(readonly) UIView *contentView;
-@property(strong, nullable) UIView *accessoryView; @property NSInteger accessoryType, selectionStyle;
+@property(strong, nullable) UIView *accessoryView; @property NSInteger accessoryType, selectionStyle, indentationLevel;
 @end
 @interface UITableView : UIView
 @property BOOL showsVerticalScrollIndicator;

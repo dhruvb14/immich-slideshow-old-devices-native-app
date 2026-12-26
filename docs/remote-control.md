@@ -158,6 +158,9 @@ wait: during a crossfade it does nothing.
   itself as the home screen, whether it is the one picked in Android, and which one opens without it.
 - `night`: the screen is black. `onScreen`: the frame is what the device shows.
 - `albums`: what `show` accepts.
+- `albums` of a source: what its server offers, if it says so: `{"id": "s1/5f0c...", "name": "Dogs",
+  "enabled": true, "photos": 117, "failed": false}`. `enabled`: on this frame; `failed`: the server
+  could not load it just now, and the frame keeps the photos it has. These ids work in `show` and `mixes`, too.
 - `storage` in bytes; `streaming`: the albums do not fit and are
   [streamed ahead](features.md#storage-limit-and-streaming-ahead).
 - `sources`: `photos` are on the device, `listed` is what the server has. `checked` is the last
@@ -192,6 +195,8 @@ wrong, none is changed.
   missing from the list you send is removed, with its photos. Keep the `id` of those that stay;
   leave it out for a new one.
 - A new `url` for a source means other photos, so it gets a new `id`.
+- `"albumsOff": ["5f0c..."]` in a source: the albums of its server that this frame leaves out, by the
+  part of their id after the `/`. It is missing when there are none.
 - `show` is the default, by name or id, or `all`.
 - `nightStart` and `nightEnd` are minutes after midnight: 1320 is 22:00.
 - `limitMB`: 0 is automatic.

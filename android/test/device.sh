@@ -204,6 +204,8 @@ server down=1; sh_ am force-stop $PKG; open --ez fixedDates true; shot offline 8
 for _ in 1 2 3 4 5; do java android/test/ShotDiff.java "$WANT/offline.png" "$OUT/offline.png" "$OUT/x.png" >/dev/null 2>&1 && break; shot offline 3; done
 calm
 server down=0; config 0.4 3600 ''; panel settings streaming; calm
+# a server that says its albums; both sources have the same here
+server "albums=d1.Rex.0.3_c1.Luna.3.6"; config 5000 3600 ''; panel settings server-albums; panel mix server-albums-mix; calm; server albums=
 
 # the remote control: nothing listens until its switch is tapped
 F=$(a forward tcp:0 tcp:8181); api() { local m=$1 p=$2; shift 2; curl -sk -m 15 -X "$m" -H "Authorization: Bearer $T" "https://127.0.0.1:$F/api/$p" "$@"; }

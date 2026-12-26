@@ -76,11 +76,12 @@ wrong = [({"seconds": 2}, "seconds: has to be a number from 3 to 3600"), ({"seco
     ({"shuffle": "no"}, "shuffle: has to be true or false"), ({"night": 2}, "night: has to be true or false"), ({"nightStart": 1440}, "nightStart: has to be a number from 0 to 1439"),
     ({"seconds": 30, "secnods": 5}, "there is no setting secnods"), ({"remote": True}, "there is no setting remote"), ({"token": "x"}, "there is no setting token"), ({"on": True}, "there is no setting on"),
     ({"a\nb": 1}, "there is no setting with that name"), ({"seconds": 30, "fade": 9}, "fade: has to be a number from 0 to 5"),
-    ({"sources": {}}, "sources: has to be a list"), ({"sources": [7]}, "sources: each has to be {id, name, url, enabled}"), ({"sources": [{"url": url, "ulr": 1}]}, "sources: each has to be {id, name, url, enabled}"),
+    ({"sources": {}}, "sources: has to be a list"), ({"sources": [7]}, "sources: each has to be {id, name, url, enabled, albumsOff}"), ({"sources": [{"url": url, "ulr": 1}]}, "sources: each has to be {id, name, url, enabled, albumsOff}"),
     ({"sources": [{"name": "X"}]}, "sources: each needs a url that begins with https:// or http://"), ({"sources": [{"url": "ftp://x/"}]}, "sources: each needs a url that begins with https:// or http://"),
     ({"sources": [{"url": url, "name": ""}]}, "sources: a name has to be a text of 1 to 200 characters"), ({"sources": [{"url": url, "name": "a\nb"}]}, "sources: a name has to be a text of 1 to 200 characters"),
     ({"sources": [{"url": url, "id": "../x"}]}, "sources: an id has to be letters, digits, - and _"), ({"sources": [{"url": url, "id": "all"}]}, "sources: an id has to be letters, digits, - and _"),
     ({"sources": [{"url": url, "id": "x"}, {"url": url, "id": "x"}]}, "sources: two have the same id"), ({"sources": [{"url": url, "enabled": "yes"}]}, "sources: enabled has to be true or false"),
+    ({"sources": [{"url": url, "albumsOff": "x"}]}, "sources: albumsOff has to be a list of ids"), ({"sources": [{"url": url, "albumsOff": [""]}]}, "sources: albumsOff has to be a list of ids"),
     ({"mixes": [{"name": "M", "sources": ["nobody"]}]}, "mixes: one names a source that is not there"), ({"mixes": [{"name": "M", "sources": []}]}, "mixes: each needs at least one source"),
     ({"mixes": "all"}, "mixes: has to be a list"), ({"show": "nobody"}, "show: there is no such album or mix"), ({"show": 1}, "show: has to be the id or name of an album or mix, or all"),
     ({"sources": [], "seconds": 1}, "seconds: has to be a number from 3 to 3600")]
@@ -118,6 +119,26 @@ ok([(s["name"], s["photos"], s["listed"], s["error"], s["offline"]) for s in d["
 ok([x["name"] for x in d["albums"]] == ["All albums", "Dogs", "K\u00e4tzchen \"2\"", "Everyone"], "the albums to choose from")
 text = json.dumps(d)
 ok("http" not in text and "127.0.0.1" not in text and a.token not in text, "no address of a source in the state")
+
+# a server with several albums
+had = ask(a, "GET", "/api/settings")[1]
+several = [{"id": "S", "name": "House", "url": url + "&albums=d1.Dogs.0.3_tag:Cats.Cats.3.5"}]
+def state(until):
+    for _ in range(100):
+        d = ask(a, "GET", "/api/state")[1]
+        if until(d): break
+        time.sleep(0.1)
+    return d
+ask(a, "POST", "/api/settings", {"sources": had["sources"] + several}); ask(a, "POST", "/api/check")
+d = state(lambda d: not d["checking"] and len(d["albums"]) > 5)
+ok([(x["id"], x["name"]) for x in d["albums"]][3:] == [("S", "House"), ("S/d1", "Dogs"), ("S/tag:Cats", "Cats"), (had["mixes"][0]["id"], "Everyone")], "its albums are there to pick, without setting them up")
+ok(d["sources"][2]["albums"] == [{"id": "S/d1", "name": "Dogs", "enabled": True, "photos": 3, "failed": False}, {"id": "S/tag:Cats", "name": "Cats", "enabled": True, "photos": 2, "failed": False}] and d["sources"][0]["albums"] == [], "and in the state")
+ok(ask(a, "POST", "/api/show", {"album": "Cats"})[0] == 200 and ask(a, "GET", "/api/state")[1]["showing"]["id"] == "S/tag:Cats", "show one")
+off = [dict(several[0], albumsOff=["tag:Cats"])]
+code, d = ask(a, "POST", "/api/settings", {"sources": had["sources"] + off, "mixes": had["mixes"] + [{"id": "N", "name": "Some", "sources": ["S/d1", "S/gone"]}], "show": "S/d1"})
+ok(code == 200 and d["sources"][2]["albumsOff"] == ["tag:Cats"] and "albumsOff" not in d["sources"][0] and d["mixes"][1]["sources"] == ["S/d1", "S/gone"] and d["show"] == "S/d1", "one off on this frame, one in a mix and as the default")
+ok([x["id"] for x in ask(a, "GET", "/api/state")[1]["albums"]][3:] == ["S/d1", had["mixes"][0]["id"], "N"], "the one that is off cannot be picked")
+ok(ask(a, "POST", "/api/settings", {k: had[k] for k in ("sources", "mixes", "show")}) == (200, had), "all as before")
 
 # the photos of one source, and the home screen
 ok(ask(a, "POST", "/api/purge", {})[0] == 400 and ask(a, "POST", "/api/purge", {"source": "nobody"})[0] == 400 and ask(a, "POST", "/api/purge", {"source": 1})[0] == 400, "purge: which source?")

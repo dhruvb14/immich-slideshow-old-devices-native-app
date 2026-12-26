@@ -102,6 +102,9 @@ config A ''; start; start         # the first one gets the photos back that were
 shot staying staying
 echo "until switched back on" > "$D/pause-until"; start
 shot bar away; shot staying staying-away
+rm -f "$D/pause-until"
+curl -sf "http://127.0.0.1:$P/set?albums=d1.Rex.0.3_c1.Luna.3.6" >/dev/null     # a server that says its albums
+config A ''; start; shot settings server-albums; shot mix server-albums-mix
 
 if [ "${1:-}" = update ]; then mkdir -p $WANT; rm -f $WANT/*.png; cp "$OUT"/*.png $WANT/; echo "updated $WANT"; exit; fi
 bad=0

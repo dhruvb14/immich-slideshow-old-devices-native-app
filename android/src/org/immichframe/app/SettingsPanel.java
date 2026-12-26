@@ -119,7 +119,19 @@ final class SettingsPanel extends Panel {
 
     @Override void fill() {
         section("Photo sources");
-        for (final Store.Source s : store.sources)
+        for (final Object[] r : store.rows(false)) {
+            final Store.Source s = (Store.Source) r[0];
+            if (r.length > 1) {
+                final Store.Album a = (Store.Album) r[1];
+                indent(toggle(a.name, store.statusOf(s, a), s.has(a), v -> {
+                    s.set(a, v != 0);
+                    store.save();
+                    if (v != 0)
+                        frame.syncNow();
+                    refresh();
+                }, null));
+                continue;
+            }
             toggle(s.name, android.net.Uri.parse(s.url).getHost() + " \u00b7 " + store.statusOf(s), s.on, v -> {
                 s.on = v != 0;
                 store.save();
@@ -127,8 +139,10 @@ final class SettingsPanel extends Panel {
                     frame.syncNow();
                 refresh();
             }, () -> new SourcePanel(this, s).show());
+        }
         row("Add a source\u2026", null, null, () -> new SourcePanel(this, null).show());
-        footer("The address of an immich-slideshow server, as you would open it in a browser. Tap a source to change or delete it. One that is off is neither shown nor checked.");
+        footer("The address of an immich-slideshow server, as you would open it in a browser. Tap a source to change or delete it. One that is off is neither shown nor checked."
+                + (store.rows(false).size() > store.sources.size() ? " Below a server that offers several albums are its albums: switch off those this frame should not have." : ""));
 
         section("Album to show");
         String def = store.usable(store.showDefault);
@@ -141,7 +155,8 @@ final class SettingsPanel extends Panel {
                 change.setFocusable(true);
                 change.setOnClickListener(v -> new MixPanel(this, m).show());
             }
-            row(store.nameOf(c), c.equals(def) ? "\u2713 default" : null, change, () -> {
+            String note = store.noteOf(c);
+            row(store.nameOf(c), c.equals(def) ? "\u2713 default" + (note == null ? "" : " \u00b7 " + note) : note, change, () -> {
                 store.showDefault = c;
                 store.showNow = null;
                 store.save();

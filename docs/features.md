@@ -20,10 +20,64 @@ Any number of them.
   photos** from this device.
 - One that is off is neither shown nor checked. Its photos stay until removed.
 
+### A server with several albums
+
+A server newer than 2.4.0 says which albums it offers and which photos are in each. The
+app takes that over at every check, so one server can feed several frames: give each the
+same address and pick its album, with nothing to set up per album.
+
+- With two albums or more, they are listed below their source, each with a switch for
+  **this frame only**. One that is off is not shown, and its photos go from the device.
+- They can be picked under *Album to show*, for now, in mixes and in Home Assistant like
+  any other. A photo in two albums is saved once and comes once in **All albums**.
+- An album added on the server appears by itself. One disabled there is no longer
+  offered at the next check, and its photos go after 3 checks. If it was the default, all
+  albums are shown until it is back.
+- An album the server **could not load** just now, or that was deleted in Immich (3.0 or newer) but is
+  still enabled on the server, keeps its photos here, however long it takes. Settings says
+  so. To be rid of it, disable it on the server or switch it off on the frame.
+- Older servers do not say this: there a source is one album, as before.
+
+**To have new albums come in by themselves, pick the whole server**, not its albums:
+
+| Picked, as the default or in a mix | New photos in its albums | New albums on that server |
+|---|---|---|
+| **All albums**: every server | by themselves | by themselves |
+| A source: the whole server | by themselves | by themselves |
+| One of its albums | by themselves | no |
+
+The lists say so below its name: "All its albums, new ones too".
+With only one source on, it is not listed next to its albums: **All albums** says the same.
+
+**To keep a server to its albums**, set `RESTRICT_TO_ENABLED=true` there (off by default).
+Without it, anyone who can open the server can name any other album in the address with
+`?album_id=`. The app does not need that: give it the address without `album_id`. With
+the restriction on, an address that names an album which is not enabled is refused as a
+whole; the frame then says so and keeps what it has. It is no login: a photo whose id is
+known can still be opened.
+
+#### Why it works this way
+
+- **One source is one server**, not one album: one address to enter, one check, and a
+  photo in two albums is saved once. Settings from before stay as they are.
+- **The app takes the whole list and picks from it**, instead of asking for single albums:
+  with the restriction on, one that is no longer enabled would have all of them refused.
+- **"Could not load" is not "gone".** Without a difference, a short failure of Immich
+  would delete an album's photos from every frame. So the server lists an album that
+  failed with `"error": true`, and leaves out one that is disabled.
+- **Albums that are gone are deleted after 3 checks even if they were most of the
+  photos**: the server has said so. Photos that go missing without a word
+  [wait longer](#new-and-removed-photos).
+
+How it came about: [issue #25](https://github.com/dhruvb14/immich-slideshow-old-devices-native-app/issues/25),
+and on the server [#24](https://github.com/damarte/immich-slideshow-old-devices/pull/24) (which
+album a photo is in), [#25](https://github.com/damarte/immich-slideshow-old-devices/issues/25) and
+[#27](https://github.com/damarte/immich-slideshow-old-devices/pull/27) (the restriction).
+
 ## Albums and mixes
 
 *Settings > Album to show* is the default, also after a restart: **All albums**,
-one source, or a **mix**, a saved combination of sources under a name. The (i)
+one source, one of its albums, or a **mix**, a saved combination of these under a name. The (i)
 next to a mix changes or deletes it.
 
 Tap the photo, then **Albums**, to show another one for now: until you pick
@@ -39,7 +93,8 @@ needs no server. After an error it tries again in 2 minutes.
 
 A photo that is no longer listed is deleted after 3 checks in a row, or 24 when
 more than half would go: a server that fails to read one album sends a shorter
-list, not an error.
+list, not an error. Newer servers say so ([above](#a-server-with-several-albums)), and
+nothing of that album is deleted.
 
 ## Storage limit and streaming ahead
 
@@ -50,7 +105,8 @@ in GB can be set instead; the 2 GB stay free in any case. A photo takes roughly
 When all albums fit, they are saved whole. When they do not, the frame **streams
 ahead** by itself and Settings says so:
 
-- Every album that is on gets an equal share. Small ones that need less are
+- Every source that is on gets an equal share; while only some of its albums are shown,
+  the share is theirs. Small ones that need less are
   saved whole and leave the rest to the others.
 - Photos not shown yet come first. Those that were shown make room for the next
   ones, at every check and as soon as a quarter of an album's share was shown.
@@ -163,6 +219,7 @@ appears in Home Assistant with its albums to pick from, buttons and a few number
 | `config.json` | everything in Settings |
 | `state.json` | per source: last check, error, share, place in the album |
 | `seen.json` | per source: photos shown in this round |
+| `albums.json` | per source: the albums its server offers, and which photos are in each |
 | `cache/<source>/<width>x<height>/<photo>.jpg` | the photos |
 | `app.log` | checks and errors |
 | `pause-until` | while staying away: the time it ends (seconds since 1970), or `until switched back on` |

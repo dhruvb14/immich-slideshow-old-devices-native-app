@@ -33,12 +33,20 @@ final class MixPanel extends Panel {
         section("Name");
         name = field("Name, for example Everyone", typed, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         section("Albums in this mix");
-        for (final Store.Source s : store.sources)
-            row((picked.contains(s.id) ? "\u2713 " : "") + s.name, null, null, () -> {
-                if (!picked.remove(s.id))
-                    picked.add(s.id);
+        for (final Object[] r : store.rows(true)) {
+            android.widget.TextView title = row((picked.contains(choice(r)) ? "\u2713 " : "") + name(r), r.length > 1 ? null : store.noteOf(choice(r)), null, () -> {
+                if (!picked.remove(choice(r))) {
+                    /* a whole source or some of its albums, not both */
+                    for (Object[] o : store.rows(true))
+                        if (o[0] == r[0] && o.length != r.length)
+                            picked.remove(choice(o));
+                    picked.add(choice(r));
+                }
                 rebuild();
             });
+            if (r.length > 1)
+                indent(title);
+        }
         if (picked.isEmpty())
             footer("Tap the albums to combine.");
         if (mix != null) {
@@ -51,14 +59,24 @@ final class MixPanel extends Panel {
         }
     }
 
+    private static String choice(Object[] row) {
+        Store.Source s = (Store.Source) row[0];
+        return row.length > 1 ? s.choice((Store.Album) row[1]) : s.id;
+    }
+    private static String name(Object[] row) { return row.length > 1 ? ((Store.Album) row[1]).name : ((Store.Source) row[0]).name; }
+
     @Override void save() {
         List<String> ids = new ArrayList<>();
         StringBuilder names = new StringBuilder();
-        for (Store.Source s : store.sources)
-            if (picked.contains(s.id)) {
-                ids.add(s.id);
-                names.append(names.length() > 0 ? " + " : "").append(s.name);
+        for (Object[] r : store.rows(true))
+            if (picked.contains(choice(r))) {
+                ids.add(choice(r));
+                names.append(names.length() > 0 ? " + " : "").append(name(r));
             }
+        if (mix != null)                /* albums the server does not offer now: they may come back */
+            for (String i : mix.sources)
+                if (picked.contains(i) && !ids.contains(i))
+                    ids.add(i);
         if (ids.isEmpty())
             return;                     /* the line below the list says what to do */
         Store.Mix m = mix != null ? mix : new Store.Mix();

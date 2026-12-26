@@ -20,6 +20,11 @@ NSString *const ShowAll = @"all";
 @end
 @implementation Mix
 @end
+@implementation Album
+@end
+
+/* no source has a slash in its id */
+NSString *albumChoice(Source *source, Album *album) { return [source.sid stringByAppendingFormat:@"/%@", album.aid]; }
 
 @implementation Store {
 	/* @synchronized (_state) guards these */
@@ -28,6 +33,7 @@ NSString *const ShowAll = @"all";
 	NSString *_last;                /* the last one shown, as "sid/photo" */
 	NSMutableDictionary<NSString *, NSNumber *> *_down;             /* uptime when it stopped answering */
 	NSSet *_live;                   /* sources that are on */
+	NSMutableDictionary<NSString *, NSArray<Album *> *> *_albums;   /* sid -> what its server offers */
 	double _need, _room, _used;     /* bytes */
 	BOOL _seenChanged;
 
@@ -52,6 +58,7 @@ NSString *const ShowAll = @"all";
 	_mixes = [NSMutableArray new];
 	_names = [NSMutableDictionary new];
 	_seen = [NSMutableDictionary new];
+	_albums = [NSMutableDictionary new];
 	_down = [NSMutableDictionary new];
 	_lastLog = [NSMutableDictionary new];
 	_queue = dispatch_queue_create("sync", DISPATCH_QUEUE_SERIAL);
@@ -154,6 +161,13 @@ static BOOL isBool(id v) { return [v isKindOfClass:[@YES class]]; }
 	return n;
 }
 
+/* an album's: also "tag:Family", so any short text of one line */
+static BOOL isAlbumID(id s)
+{
+	return kind(s, [NSString class]) && [s length] && [s length] <= 200
+		&& ![s rangeOfCharacterFromSet:[NSCharacterSet controlCharacterSet]].length && ![s rangeOfCharacterFromSet:[NSCharacterSet newlineCharacterSet]].length;
+}
+
 static BOOL isID(NSString *s)
 {
 	NSCharacterSet *bad = [NSCharacterSet characterSetWithCharactersInString:
@@ -208,6 +222,41 @@ static BOOL isID(NSString *s)
 		if (kind(seen[k], [NSArray class]))
 			_seen[k] = [NSMutableSet setWithArray:seen[k]];
 	_last = kind(seen[@"/last"], [NSString class]);
+	NSDictionary *albums = [self json:@"albums.json"];
+	for (NSString *k in albums) {
+		NSMutableArray *a = [NSMutableArray new];
+		for (id o in kind(albums[k], [NSArray class])) {
+			NSDictionary *d = kind(o, [NSDictionary class]);
+			NSArray *photos = kind(d[@"photos"], [NSArray class]);
+			Album *b = [Album new];
+			b.aid = kind(d[@"id"], [NSString class]);
+			b.name = kind(d[@"name"], [NSString class]);
+			b.failed = [kind(d[@"failed"], [NSNumber class]) boolValue];
+			b.photos = photos ? [NSSet setWithArray:photos] : nil;
+			if (b.aid && b.name)
+				[a addObject:b];
+		}
+		if (a.count)
+			_albums[k] = a;
+	}
+}
+
+/* call it with _state locked */
+- (void)saveAlbums
+{
+	NSMutableDictionary *all = [NSMutableDictionary new];
+	for (NSString *sid in _albums) {
+		NSMutableArray *a = [NSMutableArray new];
+		for (Album *b in _albums[sid]) {
+			NSMutableDictionary *d = [@{@"id": b.aid, @"name": b.name, @"failed": @(b.failed)} mutableCopy];
+			if (b.photos)
+				d[@"photos"] = [b.photos.allObjects sortedArrayUsingSelector:@selector(compare:)];
+			[a addObject:d];
+		}
+		all[sid] = a;
+	}
+	if (![all isEqual:[self json:@"albums.json"] ?: @{}])   /* flash wears out */
+		[self write:all to:@"albums.json"];
 }
 
 - (NSString *)change:(NSDictionary *)some
@@ -237,6 +286,23 @@ static BOOL isID(NSString *s)
 	return nil;
 }
 
+/* The id of a choice, by id, or by name in a file written by hand; nil when there is none.
+   An album its server no longer offers keeps its place: it may come back. */
+- (NSString *)choiceFor:(NSString *)idOrName
+{
+	Source *s = [self sourceFor:idOrName];
+	NSUInteger slash = [idOrName rangeOfString:@"/"].location;
+	if (s)
+		return s.sid;
+	if (idOrName && slash != NSNotFound && [self source:[idOrName substringToIndex:slash]])
+		return idOrName;
+	for (s in _sources)
+		for (Album *a in [self albumsOf:s])
+			if ([a.name isEqual:idOrName])
+				return albumChoice(s, a);
+	return nil;
+}
+
 /* Takes over settings as config.json has them; nothing, when one in _strict is wrong. */
 - (void)take:(NSDictionary *)c
 {
@@ -249,7 +315,7 @@ static BOOL isID(NSString *s)
 	_wrong = nil;
 	[_sources removeAllObjects];
 	[_mixes removeAllObjects];
-	for (NSDictionary *d in [self entries:c of:@"sources" keys:@[@"id", @"name", @"url", @"enabled"]]) {
+	for (NSDictionary *d in [self entries:c of:@"sources" keys:@[@"id", @"name", @"url", @"enabled", @"albumsOff"]]) {
 		NSString *url = [Store cleanURL:kind(d[@"url"], [NSString class])];
 		if (!url) {
 			[self wrong:@"sources" why:@"each needs a url that begins with https:// or http://"];
@@ -264,6 +330,16 @@ static BOOL isID(NSString *s)
 			fresh = YES;
 		}
 		s.enabled = [self flag:@"sources" of:d key:@"enabled" default:YES];
+		NSMutableArray *off = [NSMutableArray new];
+		if (d[@"albumsOff"] && !kind(d[@"albumsOff"], [NSArray class]))
+			[self wrong:@"sources" why:@"albumsOff has to be a list of ids"];
+		for (id i in kind(d[@"albumsOff"], [NSArray class])) {
+			if (!isAlbumID(i))
+				[self wrong:@"sources" why:@"albumsOff has to be a list of ids"];
+			else if (![off containsObject:i])
+				[off addObject:i];
+		}
+		s.albumsOff = off;
 		[_sources addObject:s];
 	}
 	for (NSDictionary *d in [self entries:c of:@"mixes" keys:@[@"id", @"name", @"sources"]]) {
@@ -272,7 +348,7 @@ static BOOL isID(NSString *s)
 		m.name = [self name:@"mixes" of:d] ?: @"Mix";
 		NSMutableArray *sids = [NSMutableArray new];
 		for (id i in kind(d[@"sources"], [NSArray class])) {
-			NSString *sid = [self sourceFor:kind(i, [NSString class])].sid;
+			NSString *sid = [self choiceFor:kind(i, [NSString class])];
 			if (!sid)
 				[self wrong:@"mixes" why:@"one names a source that is not there"];
 			else if (![sids containsObject:sid])
@@ -294,8 +370,8 @@ static BOOL isID(NSString *s)
 			[self wrong:@"show" why:@"has to be the id or name of an album or mix, or all"];
 		_showDefault = ShowAll;
 	}
-	if (![_showDefault isEqual:ShowAll] && ![self source:_showDefault] && ![self mix:_showDefault]) {
-		NSString *named = [self sourceFor:_showDefault].sid;
+	if (![_showDefault isEqual:ShowAll] && ![self mix:_showDefault] && ![[self choiceFor:_showDefault] isEqual:_showDefault]) {
+		NSString *named = [self choiceFor:_showDefault];
 		for (Mix *m in _mixes)
 			if (!named && [m.name isEqual:_showDefault])
 				named = m.mid;
@@ -345,8 +421,12 @@ static BOOL isID(NSString *s)
 - (NSDictionary *)settings
 {
 	NSMutableArray *a = [NSMutableArray new];
-	for (Source *s in _sources)
-		[a addObject:@{@"id": s.sid, @"name": s.name, @"url": s.url, @"enabled": @(s.enabled)}];
+	for (Source *s in _sources) {
+		NSMutableDictionary *d = [@{@"id": s.sid, @"name": s.name, @"url": s.url, @"enabled": @(s.enabled)} mutableCopy];
+		if (s.albumsOff.count)
+			d[@"albumsOff"] = s.albumsOff;
+		[a addObject:d];
+	}
 	NSMutableArray *mixes = [NSMutableArray new];
 	for (Mix *m in _mixes)
 		[mixes addObject:@{@"id": m.mid, @"name": m.name, @"sources": m.sids}];
@@ -401,12 +481,17 @@ static BOOL isID(NSString *s)
 	return s;
 }
 
+/* the source itself, or an album of it */
+- (BOOL)choice:(NSString *)choice isOf:(NSString *)sid { return [choice isEqual:sid] || [choice hasPrefix:[sid stringByAppendingString:@"/"]]; }
+
 - (void)removeSource:(Source *)source
 {
 	[_sources removeObject:source];
 	for (Mix *m in [_mixes copy]) {
-		NSMutableArray *s = [m.sids mutableCopy];
-		[s removeObject:source.sid];
+		NSMutableArray *s = [NSMutableArray new];
+		for (NSString *i in m.sids)
+			if (![self choice:i isOf:source.sid])
+				[s addObject:i];
 		m.sids = s;
 		if (!s.count)
 			[_mixes removeObject:m];
@@ -440,16 +525,15 @@ static BOOL isID(NSString *s)
 	source.url = url;
 	source.sid = new;
 	for (Mix *m in _mixes) {
-		NSMutableArray *s = [m.sids mutableCopy];
-		NSUInteger i = [s indexOfObject:old];
-		if (i != NSNotFound)
-			s[i] = new;
+		NSMutableArray *s = [NSMutableArray new];
+		for (NSString *i in m.sids)
+			[s addObject:[self choice:i isOf:old] ? [new stringByAppendingString:[i substringFromIndex:old.length]] : i];
 		m.sids = s;
 	}
-	if ([_showDefault isEqual:old])
-		self.showDefault = new;
-	if ([_showNow isEqual:old])
-		self.showNow = new;
+	if ([self choice:_showDefault isOf:old])
+		self.showDefault = [new stringByAppendingString:[_showDefault substringFromIndex:old.length]];
+	if ([self choice:_showNow isOf:old])
+		self.showNow = [new stringByAppendingString:[_showNow substringFromIndex:old.length]];
 }
 
 #pragma mark what to show
@@ -470,23 +554,117 @@ static BOOL isID(NSString *s)
 	return nil;
 }
 
+- (NSArray<Album *> *)albumsOf:(Source *)source { @synchronized (_state) { return _albums[source.sid] ?: @[]; } }
+- (BOOL)album:(Album *)album isOnIn:(Source *)source { return ![source.albumsOff containsObject:album.aid]; }
+- (BOOL)listsAlbums:(Source *)source { return [self albumsOf:source].count > (source.albumsOff.count ? 0 : 1); }
+
+- (NSString *)noteOf:(NSString *)choice
+{
+	for (Source *s in _sources)
+		if ([choice isEqual:s.sid] && [self listsAlbums:s])
+			return s.albumsOff.count ? @"Its albums that are on, new ones too" : @"All its albums, new ones too";
+		else if ([choice isEqual:@"all"] && s.enabled && [self listsAlbums:s])
+			return @"New albums too";
+	return nil;
+}
+
+- (void)album:(Album *)album of:(Source *)source on:(BOOL)on
+{
+	NSMutableArray *off = [source.albumsOff ?: @[] mutableCopy];
+	[off removeObject:album.aid];
+	if (!on)
+		[off addObject:album.aid];
+	source.albumsOff = off;
+}
+
+- (NSString *)statusOf:(Album *)album in:(Source *)source
+{
+	if (![self album:album isOnIn:source])
+		return @"Off";
+	NSMutableSet *here = [self idsOf:source.sid];
+	[here intersectSet:album.photos ?: [NSSet set]];
+	return [NSString stringWithFormat:@"%lu photos%@", (unsigned long)here.count, album.failed ? @" \u00b7 the server cannot load it now" : @""];
+}
+
+/* a choice that means all of a source */
+- (BOOL)choice:(NSString *)choice isAllOf:(Source *)s
+{
+	return [choice isEqual:ShowAll] || [choice isEqual:s.sid] || [[self mix:choice].sids containsObject:s.sid];
+}
+
+/* the albums of a source that a choice names, of those that are on */
+- (NSArray<Album *> *)albumsIn:(NSString *)choice of:(Source *)s
+{
+	NSMutableArray *a = [NSMutableArray new];
+	Mix *m = [self mix:choice];
+	for (Album *b in [self albumsOf:s])
+		if ([self album:b isOnIn:s] && ([choice isEqual:albumChoice(s, b)] || [m.sids containsObject:albumChoice(s, b)]))
+			[a addObject:b];
+	return a;
+}
+
 /* the sources behind a choice that are on; nil when there are none */
 - (NSArray<Source *> *)sourcesOf:(NSString *)choice
 {
 	NSMutableArray *a = [NSMutableArray new];
-	Mix *m = [self mix:choice];
 	for (Source *s in _sources)
-		if (s.enabled && ([choice isEqual:ShowAll] || [choice isEqual:s.sid] || [m.sids containsObject:s.sid]))
+		if (s.enabled && ([self choice:choice isAllOf:s] || [self albumsIn:choice of:s].count))
 			[a addObject:s];
 	return a.count ? a : nil;
+}
+
+static NSSet *photosIn(NSArray<Album *> *albums)
+{
+	NSMutableSet *a = [NSMutableSet new];
+	for (Album *b in albums)
+		[a unionSet:b.photos ?: [NSSet set]];
+	return a;
+}
+
+/* the photos that are only in albums this frame leaves out */
+static NSSet *leftOut(NSArray<Album *> *albums, NSArray *off)
+{
+	NSPredicate *isOff = [NSPredicate predicateWithBlock:^BOOL(Album *b, id x) { return [off containsObject:b.aid]; }];
+	if (!off.count)
+		return [NSSet set];
+	NSMutableSet *a = [photosIn([albums filteredArrayUsingPredicate:isOff]) mutableCopy];
+	[a minusSet:photosIn([albums filteredArrayUsingPredicate:[NSCompoundPredicate notPredicateWithSubpredicate:isOff]])];
+	return a;
+}
+
+/* the photos a choice means, of a source it is about; nil: all but those left out */
+- (NSSet *)only:(NSString *)choice of:(Source *)s
+{
+	return [self choice:choice isAllOf:s] ? nil : photosIn([self albumsIn:choice of:s]);
+}
+
+/* takes the photos away that a choice does not mean */
+- (void)narrow:(NSMutableSet *)ids to:(NSString *)choice of:(Source *)s
+{
+	NSSet *only = [self only:choice of:s];
+	if (only)
+		[ids intersectSet:only];
+	else if (s.albumsOff.count)
+		[ids minusSet:leftOut([self albumsOf:s], s.albumsOff)];
 }
 
 - (NSArray<NSString *> *)choices
 {
 	NSMutableArray *a = [NSMutableArray arrayWithObject:ShowAll];
-	for (Source *s in _sources)
-		if (s.enabled)
+	NSUInteger sources = [self sourcesOf:ShowAll].count;
+	for (Source *s in _sources) {
+		if (!s.enabled)
+			continue;
+		NSMutableArray *albums = [NSMutableArray new];
+		if ([self listsAlbums:s])
+			for (Album *b in [self albumsOf:s])
+				if ([self album:b isOnIn:s])
+					[albums addObject:albumChoice(s, b)];
+		/* the source as a whole, unless "All albums" or its only album says the same */
+		if (!albums.count || (sources > 1 && albums.count > 1) || [_showDefault isEqual:s.sid])
 			[a addObject:s.sid];
+		[a addObjectsFromArray:albums];
+	}
 	for (Mix *m in _mixes)
 		if ([self sourcesOf:m.mid])
 			[a addObject:m.mid];
@@ -495,7 +673,17 @@ static BOOL isID(NSString *s)
 
 - (NSString *)nameOf:(NSString *)choice
 {
-	return [self source:choice].name ?: [self mix:choice].name ?: @"All albums";
+	Source *whole = [self source:choice];
+	if (whole) {            /* without a name of its own, the server's only album names it */
+		NSArray<Album *> *a = [self albumsOf:whole];
+		return a.count == 1 && [whole.name isEqual:[NSURL URLWithString:whole.url].host] ? a[0].name : whole.name;
+	}
+	for (Source *s in _sources)
+		if ([self choice:choice isOf:s.sid])
+			for (Album *b in [self albumsOf:s])
+				if ([choice isEqual:albumChoice(s, b)])
+					return b.name;
+	return [self mix:choice].name ?: @"All albums";
 }
 
 - (NSString *)usable:(NSString *)choice { return choice && [self sourcesOf:choice] ? choice : ShowAll; }
@@ -606,15 +794,24 @@ static NSString *key(NSString *path)
 
 - (BOOL)wantsMore
 {
-	NSArray *showing = [self sourcesOf:self.showing];
+	NSString *showing = self.showing;
+	NSArray *sources = [self sourcesOf:showing];
 	@synchronized (_state) {
-		for (Source *s in showing) {
-			NSUInteger q = [_state[s.sid][@"quota"] unsignedIntegerValue], listed = [_state[s.sid][@"listed"] unsignedIntegerValue], n = _seen[s.sid].count;
-			if (!q || n * 4 < MAX(q, 4u) || n >= listed)
+		for (Source *s in sources) {
+			NSUInteger q = [_state[s.sid][@"quota"] unsignedIntegerValue];
+			if (!q)
 				continue;
-			NSMutableSet *have = [self idsOf:s.sid];
-			NSUInteger all = have.count;
-			[have intersectSet:_seen[s.sid]];
+			NSSet *only = [self only:showing of:s];
+			NSMutableSet *seen = [_seen[s.sid] mutableCopy] ?: [NSMutableSet new], *have = [self idsOf:s.sid];
+			[self narrow:seen to:showing of:s];
+			[self narrow:have to:showing of:s];
+			NSUInteger all = have.count, n = seen.count, listed = only ? only.count : [_state[s.sid][@"listed"] unsignedIntegerValue];
+			/* an album just picked, of which little is here */
+			if (only && all * 4 < MIN(q, listed) && !_down[s.sid])
+				return YES;
+			if (n * 4 < MAX(q, 4u) || n >= listed)
+				continue;
+			[have intersectSet:seen];
 			/* and some are neither here nor shown */
 			if (have.count * 4 >= MAX(q, 4u) && all + n - have.count < listed)
 				return YES;
@@ -646,8 +843,17 @@ static NSArray *after(NSString *cursor, NSArray *ids)
 - (NSUInteger)countForSize:(CGSize)size
 {
 	NSUInteger c = 0;
-	for (Source *s in [self sourcesOf:self.showing])
-		c += [self countOf:s.sid size:[self bestSize:size of:s.sid]];
+	NSString *showing = self.showing;
+	for (Source *s in [self sourcesOf:showing]) {
+		NSString *n = [self bestSize:size of:s.sid];
+		if (!s.albumsOff.count && [self choice:showing isAllOf:s]) {
+			c += [self countOf:s.sid size:n];
+			continue;
+		}
+		NSMutableSet *ids = [[self names:s.sid size:n] mutableCopy];
+		[self narrow:ids to:showing of:s];
+		c += ids.count;
+	}
 	return c;
 }
 
@@ -658,7 +864,11 @@ static NSArray *after(NSString *cursor, NSArray *ids)
 		@synchronized (_state) {
 			for (Source *s in [self sourcesOf:self.showing])
 				if (_seen[s.sid]) {
-					[_seen removeObjectForKey:s.sid];
+					NSSet *only = [self only:self.showing of:s];
+					if (only)       /* the round of its other albums goes on */
+						[_seen[s.sid] minusSet:only];
+					else
+						[_seen removeObjectForKey:s.sid];
 					_seenChanged = YES;
 				}
 		}
@@ -675,10 +885,12 @@ static NSArray *after(NSString *cursor, NSArray *ids)
 - (NSMutableArray *)unseenForSize:(CGSize)size
 {
 	NSMutableArray *a = [NSMutableArray new];
-	for (Source *s in [self sourcesOf:self.showing]) {
+	NSString *showing = self.showing;
+	for (Source *s in [self sourcesOf:showing]) {
 		NSString *n = [self bestSize:size of:s.sid], *cursor = nil;
 		NSString *dir = [[self cacheOf:s.sid] stringByAppendingPathComponent:n];
 		NSMutableSet *all = [[self names:s.sid size:n] mutableCopy];
+		[self narrow:all to:showing of:s];
 		@synchronized (_state) {
 			if (_state[s.sid][@"quota"])
 				cursor = _state[s.sid][@"cursor"];
@@ -743,11 +955,19 @@ id iso(double t)
 		NSUInteger photos = 0;
 		for (NSString *n in [self sizesOf:s.sid])
 			photos = MAX(photos, [self countOf:s.sid size:n]);
+		NSMutableArray *albums = [NSMutableArray new];
+		NSSet *all = [self idsOf:s.sid];
+		for (Album *b in [self albumsOf:s]) {
+			NSMutableSet *here = [all mutableCopy];
+			[here intersectSet:b.photos ?: [NSSet set]];
+			[albums addObject:@{@"id": albumChoice(s, b), @"name": b.name, @"enabled": [self album:b isOnIn:s] ? @YES : @NO,
+					    @"photos": @(here.count), @"failed": b.failed ? @YES : @NO}];
+		}
 		@synchronized (_state) {
 			NSDictionary *st = _state[s.sid];
 			[a addObject:@{@"id": s.sid, @"name": s.name, @"enabled": s.enabled ? @YES : @NO, @"photos": @(photos),
 				       @"listed": st[@"listed"] ?: [NSNull null], @"checked": iso([st[@"lastOK"] doubleValue]),
-				       @"error": st[@"error"] ?: [NSNull null], @"offline": _down[s.sid] ? @YES : @NO}];
+				       @"error": st[@"error"] ?: [NSNull null], @"offline": _down[s.sid] ? @YES : @NO, @"albums": albums}];
 		}
 	}
 	return a;
@@ -871,8 +1091,9 @@ static NSString *bytes(double b)
 }
 
 /* With a quota: which photos to have next, none twice in a round, and in old those
-   that were shown and can go, one for each new one.  Without: all. */
-- (NSArray *)choose:(NSArray *)ids of:(NSString *)sid fresh:(NSMutableSet *)fresh old:(NSMutableArray *)old
+   that were shown and can go, one for each new one.  Without: all.  When only some
+   albums of the source are showing, they are what comes, and the others can go. */
+- (NSArray *)choose:(NSArray *)ids of:(NSString *)sid only:(NSSet *)only without:(NSSet *)out fresh:(NSMutableSet *)fresh old:(NSMutableArray *)old
 {
 	NSMutableDictionary *st;
 	NSMutableSet *have = [self idsOf:sid], *seen, *skip;
@@ -886,10 +1107,20 @@ static NSString *bytes(double b)
 	NSString *cursor = st[@"cursor"];
 	skip = [seen mutableCopy];
 	[seen intersectSet:have];
-	NSMutableSet *unseen = [have mutableCopy];
+	NSMutableSet *unseen = [have mutableCopy], *idle = [have mutableCopy];
+	NSArray *wanted = only ? [ids filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF IN %@", only]] : nil;
+	if (wanted.count) {
+		ids = wanted;
+		[idle minusSet:only];
+	} else {
+		[idle intersectSet:out];
+	}
+	[seen minusSet:idle];
 	[unseen minusSet:seen];
+	[unseen minusSet:idle];
 	NSArray *keep = after(cursor, unseen.allObjects);
 
+	[old addObjectsFromArray:after(cursor, idle.allObjects)];
 	[old addObjectsFromArray:after(cursor, seen.allObjects)];
 	/* over the quota, a little is fine: what was shown goes first, then the last to come */
 	if (have.count > quota + quota / 20) {
@@ -1030,6 +1261,66 @@ static NSURL *endpoint(NSString *base, NSString *file, NSString *query)
 	return ids.array;
 }
 
++ (NSArray<Album *> *)albumsIn:(NSData *)data
+{
+	NSDictionary *d = data ? kind([NSJSONSerialization JSONObjectWithData:data options:0 error:NULL], [NSDictionary class]) : nil;
+	NSMutableArray *all = [NSMutableArray new];
+	NSMutableDictionary<NSString *, NSMutableSet *> *in = [NSMutableDictionary new];
+	NSSet *good = [NSSet setWithArray:[self photoIDsIn:data] ?: @[]];
+
+	for (id o in kind(d[@"albums"], [NSArray class])) {
+		NSDictionary *a = kind(o, [NSDictionary class]);
+		NSString *i = kind(a[@"id"], [NSString class]), *name = kind(a[@"name"], [NSString class]);
+		if (!isAlbumID(i) || in[i])
+			continue;
+		Album *b = [Album new];
+		b.aid = i;
+		b.name = isAlbumID(name) ? name : i;    /* the same is asked of a name */
+		b.failed = [kind(a[@"error"], [NSNumber class]) boolValue];
+		in[i] = [NSMutableSet new];
+		[all addObject:b];
+	}
+	for (id p in all.count ? kind(d[@"photos"], [NSArray class]) : nil) {
+		NSString *i = kind([kind(p, [NSDictionary class]) objectForKey:@"id"], [NSString class]);
+		for (id a in [good containsObject:i ?: @""] ? kind(p[@"albums"], [NSArray class]) : nil)
+			[in[kind(a, [NSString class]) ?: @""] addObject:i];
+	}
+	for (Album *b in all)
+		b.photos = b.failed ? nil : in[b.aid];
+	return all.count ? all : nil;
+}
+
+/* Takes over what a server says about its albums.  One it could not load keeps the
+   photos it had.  Returns those of albums that it no longer offers. */
+- (NSSet *)take:(NSArray<Album *> *)albums of:(NSString *)sid
+{
+	@synchronized (_state) {
+		NSArray<Album *> *old = _albums[sid];
+		NSMutableArray *gone = [NSMutableArray new];
+		for (Album *was in old) {
+			Album *is = nil;
+			for (Album *b in albums)
+				if ([b.aid isEqual:was.aid])
+					is = b;
+			if (!is && albums)
+				[gone addObject:was];
+			if (is.failed) {
+				is.photos = was.photos;
+				if ([is.name isEqual:is.aid])
+					is.name = was.name;
+			}
+		}
+		if (albums)
+			_albums[sid] = albums;
+		else
+			[_albums removeObjectForKey:sid];
+		[self saveAlbums];
+		NSMutableSet *photos = [photosIn(gone) mutableCopy];
+		[photos minusSet:photosIn(albums)];
+		return photos;
+	}
+}
+
 - (NSData *)get:(NSURL *)url code:(NSInteger *)code error:(NSString **)error
 {
 	dispatch_semaphore_t sem = dispatch_semaphore_create(0);
@@ -1075,7 +1366,8 @@ static BOOL isImage(NSData *d)
 	});
 }
 
-- (void)deleteGone:(NSSet *)listed of:(NSString *)sid state:(NSMutableDictionary *)st
+/* sure: photos that are meant to go, however many they are */
+- (void)deleteGone:(NSSet *)listed sure:(NSSet *)sure of:(NSString *)sid state:(NSMutableDictionary *)st
 {
 	NSMutableSet *have = [self idsOf:sid];
 	NSMutableDictionary *missing = [kind(st[@"missing"], [NSDictionary class]) mutableCopy] ?: [NSMutableDictionary new];
@@ -1091,6 +1383,8 @@ static BOOL isImage(NSData *d)
 	int needed = absent.count * 2 > have.count ? GONE_CHECKS_MANY : GONE_CHECKS;
 	for (NSString *i in absent) {
 		int c = [missing[i] intValue] + (count ? 1 : 0);
+		if (count && [sure containsObject:i])   /* as if the first checks were behind it */
+			c = MAX(c, needed - GONE_CHECKS + 1);
 		missing[i] = @(c);
 		if (c < needed)
 			continue;
@@ -1172,10 +1466,12 @@ static BOOL isImage(NSData *d)
 }
 
 /* what the server has now; nil and an error when it did not say */
-- (NSArray *)listOf:(NSString *)url error:(NSString **)error
+- (NSArray *)listOf:(NSString *)url albums:(NSArray<Album *> **)albums error:(NSString **)error
 {
 	NSInteger code = 0;
-	NSArray *ids = [Store photoIDsIn:[self get:endpoint(url, @"manifest.php", nil) code:&code error:error]];
+	NSData *manifest = [self get:endpoint(url, @"manifest.php", nil) code:&code error:error];
+	NSArray *ids = [Store photoIDsIn:manifest];
+	*albums = [Store albumsIn:manifest];
 	if (!ids && code) {     /* 0: no connection, the page will not load either */
 		*error = nil;
 		NSData *page = [self get:[NSURL URLWithString:url] code:&code error:error];
@@ -1188,11 +1484,20 @@ static BOOL isImage(NSData *d)
 	return ids.count ? ids : nil;
 }
 
+/* nil for no albums */
+- (NSSet *)photosOf:(NSArray *)aids in:(NSString *)sid
+{
+	@synchronized (_state) {
+		return aids.count ? photosIn([_albums[sid] filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"aid IN %@", aids]]) : nil;
+	}
+}
+
 /* All photos of all sources, or as many as fit, for both orientations: first the
    one in use, so that every album can be shown soon, then the other, so that a
    turn needs no server. */
 - (BOOL)syncSources:(NSArray *)todo size:(CGSize)size limit:(double)limit
 {
+	NSMutableDictionary *partly = [NSMutableDictionary new], *without = [NSMutableDictionary new];
 	NSMutableDictionary *lists = [NSMutableDictionary new], *errors = [NSMutableDictionary new], *failed = [NSMutableDictionary new];
 	CGSize sizes[2] = {size, CGSizeMake(size.height, size.width)};
 	NSUInteger added[todo.count + 1];
@@ -1201,7 +1506,8 @@ static BOOL isImage(NSData *d)
 	for (NSUInteger n = 0; n < todo.count; n++)
 		@autoreleasepool {
 			NSString *sid = todo[n][0], *error = nil;
-			NSArray *ids = [self listOf:todo[n][1] error:&error];
+			NSArray<Album *> *albums = nil;
+			NSArray *ids = [self listOf:todo[n][1] albums:&albums error:&error], *off = todo[n][2];
 			added[n] = 0;
 			failed[sid] = [NSMutableSet new];
 			[self answered:ids || [error isEqual:EMPTY] source:sid];
@@ -1209,9 +1515,26 @@ static BOOL isImage(NSData *d)
 				errors[sid] = error ?: @"no answer";
 				continue;
 			}
+			NSMutableSet *sure = [[self take:albums of:sid] mutableCopy];
+			NSSet *out = without[sid] = leftOut(albums, off);
+			NSMutableSet *listed = [NSMutableSet setWithArray:ids];
+			NSMutableArray *bad = [NSMutableArray new];
+			BOOL unknown = NO;
+			ids = [ids filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"NOT (SELF IN %@)", out]];
+			[sure unionSet:out];
+			for (Album *b in albums)
+				if (b.failed && ![off containsObject:b.aid]) {
+					[bad addObject:b.name];
+					[listed unionSet:b.photos ?: [NSSet set]];
+					unknown |= !b.photos;
+				}
+			[listed minusSet:out];
+			if (bad.count)
+				partly[sid] = [NSString stringWithFormat:@"the server cannot load %@ now", [bad componentsJoinedByString:@", "]];
 			lists[sid] = ids;
 			[self note:sid set:^(NSMutableDictionary *st) {
-				[self deleteGone:[NSSet setWithArray:ids] of:sid state:st];
+				if (!unknown)   /* those not listed may be of the album that failed */
+					[self deleteGone:listed sure:sure of:sid state:st];
 				[st removeObjectForKey:@"error"];
 				st[@"listed"] = @(ids.count);
 				st[@"lastOK"] = @((long)time(NULL));
@@ -1223,7 +1546,7 @@ static BOOL isImage(NSData *d)
 		for (NSArray *t in todo) {
 			fresh[t[0]] = [NSMutableSet new];
 			old[t[0]] = [NSMutableArray new];
-			next[t[0]] = [self choose:lists[t[0]] of:t[0] fresh:fresh[t[0]] old:old[t[0]]];
+			next[t[0]] = [self choose:lists[t[0]] of:t[0] only:[self photosOf:t[3] in:t[0]] without:without[t[0]] ?: [NSSet set] fresh:fresh[t[0]] old:old[t[0]]];
 		}
 		[self changed];
 		for (int turn = 0; turn < 2; turn++)
@@ -1252,6 +1575,8 @@ static BOOL isImage(NSData *d)
 			error = [NSString stringWithFormat:@"%lu photos failed, will retry", (unsigned long)bad];
 		if (error)
 			ok = NO;
+		else            /* no reason to ask again sooner: the server answers */
+			error = partly[sid];
 		[self note:sid set:^(NSMutableDictionary *st) {
 			if (error)
 				st[@"error"] = error;
@@ -1306,10 +1631,11 @@ static BOOL isImage(NSData *d)
 	double limit = _limitMB * 1e6;
 	NSMutableArray *todo = [NSMutableArray new];
 	NSMutableSet *known = [NSMutableSet new];
+	NSString *showing = self.showing;
 	for (Source *s in _sources) {
 		[known addObject:s.sid];
-		if (s.enabled)
-			[todo addObject:@[s.sid, s.url]];
+		if (s.enabled)          /* the last: the albums of it that are showing, or none for all */
+			[todo addObject:@[s.sid, s.url, s.albumsOff ?: @[], [self choice:showing isAllOf:s] ? @[] : [[self albumsIn:showing of:s] valueForKey:@"aid"]]];
 	}
 	dispatch_async(_queue, ^{
 		NSFileManager *fm = [NSFileManager defaultManager];
@@ -1325,6 +1651,10 @@ static BOOL isImage(NSData *d)
 			for (NSString *sid in self->_state.allKeys)
 				if (![known containsObject:sid])
 					[self->_state removeObjectForKey:sid];
+			for (NSString *sid in self->_albums.allKeys)
+				if (![known containsObject:sid])
+					[self->_albums removeObjectForKey:sid];
+			[self saveAlbums];
 		}
 		BOOL ok = [self syncSources:todo size:size limit:limit];
 		dispatch_async(dispatch_get_main_queue(), ^{

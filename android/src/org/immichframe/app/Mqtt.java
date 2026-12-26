@@ -261,7 +261,7 @@ final class Mqtt {
 
     /* As Home Assistant shows them, in the order of the store's choices.  A source without a
        name of its own has its server's; that one stays here. */
-    private List<String> names() {
+    private List<String> names(List<String> choices) {
         List<String> a = new ArrayList<>(), hosts = new ArrayList<>();
         for (Store.Source s : store.sources)
             try {
@@ -269,7 +269,7 @@ final class Mqtt {
                 if (h != null)
                     hosts.add(h.toLowerCase(Locale.US));
             } catch (IllegalArgumentException e) { /* then it is no name either */ }
-        for (String x : store.choices()) {
+        for (String x : choices) {
             String n = store.nameOf(x);
             if (n.length() > 200)
                 n = n.substring(0, Character.isLowSurrogate(n.charAt(200)) ? 199 : 200);
@@ -310,7 +310,7 @@ final class Mqtt {
     private byte[] news(Map<String, Object> now) {
         Object version = now.get("version");
         Map<String, Object> all = new LinkedHashMap<>();
-        add(all, "album", "select", "Album", "ops", names(), "ic", "mdi:image-album");
+        add(all, "album", "select", "Album", "ops", names(store.choices()), "ic", "mdi:image-album");
         add(all, "playing", "switch", "Playing", "ic", "mdi:play-pause");
         add(all, "next", "button", "Next photo", "ic", "mdi:skip-next");
         add(all, "previous", "button", "Previous photo", "ic", "mdi:skip-previous");
@@ -329,7 +329,8 @@ final class Mqtt {
     }
 
     private byte[] state(Map<String, Object> now) {
-        int at = store.choices().indexOf(store.showing());
+        List<String> choices = store.choices();         /* once: a check can change them */
+        int at = choices.indexOf(store.showing());
         long photos = 0;
         String checked = null;
         for (Object o : store.sourceStates()) {
@@ -342,7 +343,7 @@ final class Mqtt {
                 checked = t;
         }
         Object used = store.storageState().get("used");
-        return Json.write(map("album", at < 0 ? null : names().get(at), "playing", Boolean.TRUE.equals(now.get("paused")) ? "OFF" : "ON", "version", now.get("version"),
+        return Json.write(map("album", at < 0 ? null : names(choices).get(at), "playing", Boolean.TRUE.equals(now.get("paused")) ? "OFF" : "ON", "version", now.get("version"),
                 "checked", checked, "photos", photos, "storage", used == null ? null : (long) (((Number) used).doubleValue() / 1e6))).getBytes(UTF8);
     }
 
@@ -404,9 +405,10 @@ final class Mqtt {
     }
 
     private void obey(String what, String p) {
-        int at = what.equals("album") ? names().indexOf(p) : -1;
+        List<String> choices = store.choices();
+        int at = what.equals("album") ? names(choices).indexOf(p) : -1;
         if (at >= 0) {
-            Remote.showAlbum(store, frame, store.choices().get(at));
+            Remote.showAlbum(store, frame, choices.get(at));
         } else if (what.equals("playing") && p.matches("ON|OFF")) {
             frame.press(p.equals("ON") ? "resume" : "pause");
         } else if (what.equals("press") && p.matches("next|previous|check")) {
