@@ -8,12 +8,20 @@ extern NSString *const StoreChanged;   /* posted on the main thread */
 @interface Source : NSObject
 @property(copy) NSString *sid, *name, *url;
 @property BOOL enabled;
+@property(copy) NSArray<NSString *> *albumsOff;        /* ids of its albums this frame leaves out */
+@end
+
+/* One of the albums a server offers, as it says itself */
+@interface Album : NSObject
+@property(copy) NSString *aid, *name;
+@property(copy) NSSet<NSString *> *photos;      /* nil: never told, it could not be loaded so far */
+@property BOOL failed;                          /* the server could not load it: photos are those from before */
 @end
 
 /* A saved combination of sources */
 @interface Mix : NSObject
 @property(copy) NSString *mid, *name;
-@property(copy) NSArray<NSString *> *sids;
+@property(copy) NSArray<NSString *> *sids;     /* sources, and albums of them */
 @end
 
 @interface Store : NSObject
@@ -39,7 +47,15 @@ extern NSString *const StoreChanged;   /* posted on the main thread */
 - (void)purge:(Source *)source;     /* switch it off and delete its saved photos */
 - (void)moveSource:(Source *)source to:(NSString *)url;     /* keeps its place in mixes */
 
-/* What to show: ShowAll, a source's sid or a mix's mid.  showNow is for the
+/* What the server of a source offers; none from an older server, which does not say. */
+- (NSArray<Album *> *)albumsOf:(Source *)source;
+- (BOOL)album:(Album *)album isOnIn:(Source *)source;
+- (void)album:(Album *)album of:(Source *)source on:(BOOL)on;
+- (BOOL)listsAlbums:(Source *)source;           /* there is something to choose between */
+- (NSString *)statusOf:(Album *)album in:(Source *)source;
+NSString *albumChoice(Source *source, Album *album);
+
+/* What to show: ShowAll, a source's sid, one of its albums (albumChoice) or a mix's mid.  showNow is for the
    moment, nil = the default, and is not saved. */
 extern NSString *const ShowAll;
 @property(copy) NSString *showDefault, *showNow;
@@ -79,4 +95,5 @@ extern NSString *const ShowAll;
 id iso(double t);                       /* the time in seconds; null for 0 */
 
 + (NSArray<NSString *> *)photoIDsIn:(NSData *)data; /* manifest or page; nil if neither */
++ (NSArray<Album *> *)albumsIn:(NSData *)data;      /* of a manifest; nil when it has none */
 @end

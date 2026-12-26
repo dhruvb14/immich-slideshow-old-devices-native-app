@@ -691,13 +691,13 @@ static NSData *packet(int first, NSArray<NSData *> *parts)
 
 /* As Home Assistant shows them, in the order of the store's choices.  A source without a
    name of its own has its server's; that one stays here. */
-- (NSArray *)names
+- (NSArray *)names:(NSArray<NSString *> *)choices
 {
 	NSMutableArray *a = [NSMutableArray new], *hosts = [NSMutableArray new];
 	for (Source *s in _store.sources)
 		if ([NSURL URLWithString:s.url].host.length)
 			[hosts addObject:[NSURL URLWithString:s.url].host];
-	for (NSString *c in _store.choices) {
+	for (NSString *c in choices) {
 		NSString *n = [_store nameOf:c];
 		if (n.length > 200)
 			n = [n substringToIndex:[n rangeOfComposedCharacterSequenceAtIndex:200].location];
@@ -732,7 +732,7 @@ static NSData *json(NSDictionary *d) { return [NSJSONSerialization dataWithJSONO
 		[d addEntriesFromDictionary:more];
 		all[key] = d;
 	};
-	add(@"album", @"select", @"Album", @{@"ops": self.names, @"ic": @"mdi:image-album"});
+	add(@"album", @"select", @"Album", @{@"ops": [self names:_store.choices], @"ic": @"mdi:image-album"});
 	add(@"playing", @"switch", @"Playing", @{@"ic": @"mdi:play-pause"});
 	add(@"next", @"button", @"Next photo", @{@"ic": @"mdi:skip-next"});
 	add(@"previous", @"button", @"Previous photo", @{@"ic": @"mdi:skip-previous"});
@@ -752,7 +752,8 @@ static NSData *json(NSDictionary *d) { return [NSJSONSerialization dataWithJSONO
 
 - (NSData *)stateWith:(NSDictionary *)now
 {
-	NSUInteger at = [_store.choices indexOfObject:_store.showing], photos = 0;
+	NSArray *choices = _store.choices;              /* once: a check can change them */
+	NSUInteger at = [choices indexOfObject:_store.showing], photos = 0;
 	id checked = [NSNull null], used = _store.storageState[@"used"];
 	for (NSDictionary *s in _store.sourceStates)
 		if ([s[@"enabled"] boolValue]) {
@@ -760,7 +761,7 @@ static NSData *json(NSDictionary *d) { return [NSJSONSerialization dataWithJSONO
 			if (s[@"checked"] != [NSNull null] && (checked == [NSNull null] || [checked compare:s[@"checked"]] < 0))
 				checked = s[@"checked"];
 		}
-	return json(@{@"album": at == NSNotFound ? [NSNull null] : self.names[at], @"playing": [now[@"paused"] boolValue] ? @"OFF" : @"ON", @"version": now[@"version"],
+	return json(@{@"album": at == NSNotFound ? [NSNull null] : [self names:choices][at], @"playing": [now[@"paused"] boolValue] ? @"OFF" : @"ON", @"version": now[@"version"],
 		      @"checked": checked, @"photos": @(photos), @"storage": used == [NSNull null] ? used : @(floor([used doubleValue] / 1e6))});
 }
 
@@ -816,9 +817,10 @@ static NSData *json(NSDictionary *d) { return [NSJSONSerialization dataWithJSONO
 - (void)obey:(NSString *)what payload:(NSString *)p
 {
 	id<RemoteFrame> frame = _frame;
-	NSUInteger at = [what isEqual:@"album"] ? [self.names indexOfObject:p] : NSNotFound;
+	NSArray *choices = _store.choices;
+	NSUInteger at = [what isEqual:@"album"] ? [[self names:choices] indexOfObject:p] : NSNotFound;
 	if (at != NSNotFound) {
-		showAlbum(_store, frame, _store.choices[at]);
+		showAlbum(_store, frame, choices[at]);
 	} else if ([what isEqual:@"playing"] && ([p isEqual:@"ON"] || [p isEqual:@"OFF"])) {
 		[frame press:[p isEqual:@"ON"] ? @"resume" : @"pause"];
 	} else if ([what isEqual:@"press"] && [@[@"next", @"previous", @"check"] containsObject:p]) {

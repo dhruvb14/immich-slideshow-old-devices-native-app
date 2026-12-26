@@ -37,12 +37,28 @@ final class Store {
     static final class Source {
         String id, name, url;
         boolean on = true;
+        List<String> albumsOff = new ArrayList<>();     /* ids of its albums this frame leaves out */
+
+        String choice(Album a) { return id + "/" + a.id; }      /* no source has a slash in its id */
+        boolean has(Album a) { return !albumsOff.contains(a.id); }
+        void set(Album a, boolean on) {
+            albumsOff.remove(a.id);
+            if (!on)
+                albumsOff.add(a.id);
+        }
+    }
+
+    /** One of the albums a server offers, as it says itself.  Not changed once it is in albums. */
+    static final class Album {
+        String id, name;
+        Set<String> photos;                     /* null: never told, it could not be loaded so far */
+        boolean failed;                         /* the server could not load it: photos are those from before */
     }
 
     /** A saved combination of sources */
     static final class Mix {
         String id, name;
-        List<String> sources = new ArrayList<>();
+        List<String> sources = new ArrayList<>();       /* and albums of them */
     }
 
     interface Done { void done(boolean ok); }
@@ -67,6 +83,7 @@ final class Store {
     private String last;                        /* the last one shown, as "id/photo" */
     private final Map<String, Long> down = new HashMap<>();                     /* when it stopped answering */
     private Set<String> live = new HashSet<>();
+    private final Map<String, List<Album>> albums = new HashMap<>();    /* source -> what its server offers */
     private double need, room, used;
     private boolean seenChanged;
 
@@ -193,6 +210,11 @@ final class Store {
         return a;
     }
 
+    /* an album's id, also "tag:Family", or its name: any short text of one line */
+    private static boolean isLine(Object o) {
+        return o instanceof String && ((String) o).matches("[^\\p{Cntrl}\\x{80}-\\x{9f}\\x{2028}\\x{2029}]{1,200}");
+    }
+
     /* a name, or null */
     private String name(String setting, Map<String, Object> d) {
         String n = text(d.get("name"));
@@ -225,6 +247,23 @@ final class Store {
         return found;
     }
 
+    /* The id of a choice, by id, or by name in a file written by hand; null when there is
+       none.  An album its server no longer offers keeps its place: it may come back. */
+    private String choiceFor(String idOrName) {
+        Source found = sourceFor(idOrName);
+        if (found != null)
+            return found.id;
+        if (idOrName == null)
+            return null;
+        if (idOrName.contains("/") && source(idOrName.substring(0, idOrName.indexOf('/'))) != null)
+            return idOrName;
+        for (Source s : sources)
+            for (Album a : albumsOf(s))
+                if (a.name.equals(idOrName))
+                    return s.choice(a);
+        return null;
+    }
+
     private void load() {
         for (Map.Entry<String, Object> e : map(Json.parse(read(new File(folder, "state.json")))).entrySet())
             if (e.getValue() instanceof Map)
@@ -238,7 +277,46 @@ final class Store {
                     s.add((String) o);
             seen.put(e.getKey(), s);
         }
+        for (Map.Entry<String, Object> e : map(Json.parse(read(new File(folder, "albums.json")))).entrySet()) {
+            List<Album> l = new ArrayList<>();
+            for (Object o : list(e.getValue())) {
+                Map<String, Object> d = map(o);
+                Album a = new Album();
+                a.id = text(d.get("id"));
+                a.name = text(d.get("name"));
+                a.failed = Boolean.TRUE.equals(d.get("failed"));
+                if (d.get("photos") instanceof List) {
+                    a.photos = new HashSet<>();
+                    for (Object i : list(d.get("photos")))
+                        a.photos.add(String.valueOf(i));
+                }
+                if (a.id != null && a.name != null)
+                    l.add(a);
+            }
+            if (!l.isEmpty())
+                albums.put(e.getKey(), l);
+        }
         configure(read(new File(folder, "config.json")));
+    }
+
+    /* call it with state locked */
+    private void saveAlbums() {
+        Map<String, Object> all = new TreeMap<>();
+        for (Map.Entry<String, List<Album>> e : albums.entrySet()) {
+            List<Object> l = new ArrayList<>();
+            for (Album a : e.getValue()) {
+                Map<String, Object> d = new LinkedHashMap<>();
+                d.put("id", a.id);
+                d.put("name", a.name);
+                d.put("failed", a.failed);
+                if (a.photos != null)
+                    d.put("photos", new ArrayList<>(new TreeSet<>(a.photos)));
+                l.add(d);
+            }
+            all.put(e.getKey(), l);
+        }
+        if (!all.equals(map(Json.parse(read(new File(folder, "albums.json"))))))        /* flash wears out */
+            write("albums.json", all);
     }
 
     /** Takes over a config.json, also one written by hand (sources.example.json). */
@@ -282,7 +360,7 @@ final class Store {
         wrong = null;
         sources.clear();
         mixes.clear();
-        for (Map<String, Object> d : entries(c, "sources", Arrays.asList("id", "name", "url", "enabled"))) {
+        for (Map<String, Object> d : entries(c, "sources", Arrays.asList("id", "name", "url", "enabled", "albumsOff"))) {
             Source s = new Source();
             s.url = cleanURL(text(d.get("url")));
             if (s.url == null) {
@@ -298,6 +376,14 @@ final class Store {
                 changed = true;
             }
             s.on = flag("sources", d, "enabled", true);
+            if (d.containsKey("albumsOff") && !(d.get("albumsOff") instanceof List))
+                wrong("sources", "albumsOff has to be a list of ids");
+            for (Object i : list(d.get("albumsOff"))) {
+                if (!isLine(i))
+                    wrong("sources", "albumsOff has to be a list of ids");
+                else if (!s.albumsOff.contains(i))
+                    s.albumsOff.add((String) i);
+            }
             sources.add(s);
         }
         for (Map<String, Object> d : entries(c, "mixes", Arrays.asList("id", "name", "sources"))) {
@@ -307,11 +393,11 @@ final class Store {
             if (m.name == null)
                 m.name = "Mix";
             for (Object i : list(d.get("sources"))) {
-                Source s = sourceFor(text(i));
+                String s = choiceFor(text(i));
                 if (s == null)
                     wrong("mixes", "one names a source that is not there");
-                else if (!m.sources.contains(s.id))
-                    m.sources.add(s.id);
+                else if (!m.sources.contains(s))
+                    m.sources.add(s);
             }
             if (m.id == null || m.id.isEmpty()) {
                 m.id = fresh();
@@ -328,9 +414,8 @@ final class Store {
                 wrong("show", "has to be the id or name of an album or mix, or all");
             showDefault = ALL;
         }
-        if (!showDefault.equals(ALL) && source(showDefault) == null && mix(showDefault) == null) {
-            Source s = sourceFor(showDefault);
-            String named = s == null ? null : s.id;
+        if (!showDefault.equals(ALL) && mix(showDefault) == null && !showDefault.equals(choiceFor(showDefault))) {
+            String named = choiceFor(showDefault);
             for (Mix m : mixes)
                 if (named == null && m.name.equals(showDefault))
                     named = m.id;
@@ -384,6 +469,8 @@ final class Store {
             d.put("name", s.name);
             d.put("url", s.url);
             d.put("enabled", s.on);
+            if (!s.albumsOff.isEmpty())
+                d.put("albumsOff", new ArrayList<>(s.albumsOff));
             a.add(d);
         }
         for (Mix m : mixes) {
@@ -449,10 +536,15 @@ final class Store {
         return s;
     }
 
+    /* the source itself, or an album of it */
+    private static boolean isOf(String choice, String id) { return choice != null && (choice.equals(id) || choice.startsWith(id + "/")); }
+
     void remove(Source source) {
         sources.remove(source);
         for (Mix m : new ArrayList<>(mixes)) {
-            m.sources.remove(source.id);
+            for (String i : new ArrayList<>(m.sources))
+                if (isOf(i, source.id))
+                    m.sources.remove(i);
             if (m.sources.isEmpty())
                 mixes.remove(m);
         }
@@ -484,14 +576,16 @@ final class Store {
         source.url = url;
         source.id = fresh();            /* other photos: a cache of its own */
         for (Mix m : mixes)
-            Collections.replaceAll(m.sources, old, source.id);
-        if (old.equals(showDefault))
-            showDefault = source.id;
-        if (old.equals(showNow))
-            showNow = source.id;
+            for (int i = 0; i < m.sources.size(); i++)
+                if (isOf(m.sources.get(i), old))
+                    m.sources.set(i, source.id + m.sources.get(i).substring(old.length()));
+        if (isOf(showDefault, old))
+            showDefault = source.id + showDefault.substring(old.length());
+        if (isOf(showNow, old))
+            showNow = source.id + showNow.substring(old.length());
     }
 
-    /* ---- what to show: ALL, a source's id or a mix's ---- */
+    /* ---- what to show: ALL, a source's id, one of its albums (Source.choice) or a mix's id ---- */
 
     private Source source(String id) {
         for (Source s : sources)
@@ -507,23 +601,112 @@ final class Store {
         return null;
     }
 
+    /** What the server of a source offers; none from an older server, which does not say. */
+    List<Album> albumsOf(Source s) {
+        synchronized (state) {
+            List<Album> l = albums.get(s.id);
+            return l == null ? new ArrayList<Album>() : new ArrayList<>(l);
+        }
+    }
+
+    /** there is something to choose between */
+    boolean listsAlbums(Source s) { return albumsOf(s).size() > (s.albumsOff.isEmpty() ? 1 : 0); }
+
+    /** The sources, each followed by its albums if there is a choice: {source} or {source, album} */
+    List<Object[]> rows(boolean alsoOff) {
+        List<Object[]> l = new ArrayList<>();
+        for (Source s : sources) {
+            l.add(new Object[] {s});
+            if (listsAlbums(s) && (alsoOff || s.on))
+                for (Album a : albumsOf(s))
+                    l.add(new Object[] {s, a});
+        }
+        return l;
+    }
+
+    private int here(Album a, Set<String> photos) {
+        Set<String> l = new HashSet<>(photos);
+        l.retainAll(a.photos == null ? Collections.<String>emptySet() : a.photos);
+        return l.size();
+    }
+
+    String statusOf(Source s, Album a) {
+        return !s.has(a) ? "Off" : here(a, photosOf(s.id)) + " photos" + (a.failed ? " \u00b7 the server cannot load it now" : "");
+    }
+
+    /* a choice that means all of a source */
+    private boolean isAllOf(String choice, Source s) {
+        Mix m = mix(choice);
+        return ALL.equals(choice) || s.id.equals(choice) || m != null && m.sources.contains(s.id);
+    }
+
+    /* the albums of a source that a choice names, of those that are on */
+    private List<Album> albumsIn(String choice, Source s) {
+        List<Album> l = new ArrayList<>();
+        Mix m = mix(choice);
+        for (Album a : albumsOf(s))
+            if (s.has(a) && (s.choice(a).equals(choice) || m != null && m.sources.contains(s.choice(a))))
+                l.add(a);
+        return l;
+    }
+
     /* the sources behind a choice that are on */
     private List<Source> sourcesOf(String choice) {
         List<Source> a = new ArrayList<>();
-        Mix m = mix(choice);
         for (Source s : sources)
-            if (s.on && (ALL.equals(choice) || s.id.equals(choice) || m != null && m.sources.contains(s.id)))
+            if (s.on && (isAllOf(choice, s) || !albumsIn(choice, s).isEmpty()))
                 a.add(s);
         return a;
+    }
+
+    private static Set<String> photosIn(Collection<Album> albums) {
+        Set<String> l = new HashSet<>();
+        for (Album a : albums)
+            if (a.photos != null)
+                l.addAll(a.photos);
+        return l;
+    }
+
+    /* the photos that are only in albums this frame leaves out */
+    private static Set<String> leftOut(List<Album> albums, List<String> off) {
+        List<Album> out = new ArrayList<>(), in = new ArrayList<>();
+        for (Album a : albums)
+            (off.contains(a.id) ? out : in).add(a);
+        Set<String> l = photosIn(out);
+        l.removeAll(photosIn(in));
+        return l;
+    }
+
+    /* the photos a choice means, of a source it is about; null: all but those left out */
+    private Set<String> only(String choice, Source s) { return isAllOf(choice, s) ? null : photosIn(albumsIn(choice, s)); }
+
+    /* takes the photos away that a choice does not mean */
+    private void narrow(Set<String> photos, String choice, Source s) {
+        Set<String> only = only(choice, s);
+        if (only != null)
+            photos.retainAll(only);
+        else if (!s.albumsOff.isEmpty())
+            photos.removeAll(leftOut(albumsOf(s), s.albumsOff));
     }
 
     /** those with a source that is on */
     List<String> choices() {
         List<String> a = new ArrayList<>();
         a.add(ALL);
-        for (Source s : sources)
-            if (s.on)
+        int on = sourcesOf(ALL).size();
+        for (Source s : sources) {
+            if (!s.on)
+                continue;
+            List<String> of = new ArrayList<>();
+            if (listsAlbums(s))
+                for (Album b : albumsOf(s))
+                    if (s.has(b))
+                        of.add(s.choice(b));
+            /* the source as a whole, unless "All albums" or its only album says the same */
+            if (of.isEmpty() || on > 1 && of.size() > 1 || s.id.equals(showDefault))
                 a.add(s.id);
+            a.addAll(of);
+        }
         for (Mix m : mixes)
             if (!sourcesOf(m.id).isEmpty())
                 a.add(m.id);
@@ -533,7 +716,16 @@ final class Store {
     String nameOf(String choice) {
         Source s = source(choice);
         Mix m = mix(choice);
-        return s != null ? s.name : m != null ? m.name : "All albums";
+        if (s != null) {        /* without a name of its own, the server's only album names it */
+            List<Album> l = albumsOf(s);
+            return l.size() == 1 && s.name.equals(host(s.url)) ? l.get(0).name : s.name;
+        }
+        for (Source x : sources)
+            if (isOf(choice, x.id))
+                for (Album a : albumsOf(x))
+                    if (x.choice(a).equals(choice))
+                        return a.name;
+        return m != null ? m.name : "All albums";
     }
 
     /** itself, or ALL when it is gone or off */
@@ -655,14 +847,20 @@ final class Store {
     /** enough were shown to be worth a sync */
     boolean wantsMore() {
         synchronized (state) {
-            for (Source s : sourcesOf(showing())) {
+            String showing = showing();
+            for (Source s : sourcesOf(showing)) {
                 Integer q = quota(s.id);
-                Set<String> v = seen.get(s.id);
-                int listed = q == null ? 0 : integer(state.get(s.id).get("listed"));
-                if (q == null || v == null || v.size() * 4 < Math.max(q, 4) || v.size() >= listed)
+                if (q == null)
                     continue;
-                Set<String> have = photosOf(s.id);
-                int all = have.size();
+                Set<String> only = only(showing, s), have = photosOf(s.id), v = seen.containsKey(s.id) ? new HashSet<>(seen.get(s.id)) : new HashSet<String>();
+                narrow(v, showing, s);
+                narrow(have, showing, s);
+                int all = have.size(), listed = only != null ? only.size() : integer(state.get(s.id).get("listed"));
+                /* an album just picked, of which little is here */
+                if (only != null && all * 4 < Math.min(q, listed) && !down.containsKey(s.id))
+                    return true;
+                if (v.size() * 4 < Math.max(q, 4) || v.size() >= listed)
+                    continue;
                 have.retainAll(v);
                 /* and some are neither here nor shown */
                 if (have.size() * 4 >= Math.max(q, 4) && all + v.size() - have.size() < listed)
@@ -691,8 +889,17 @@ final class Store {
 
     int countFor(int w, int h) {
         int c = 0;
-        for (Source s : sourcesOf(showing()))
-            c += count(s.id, best(s.id, w, h));
+        String showing = showing();
+        for (Source s : sourcesOf(showing)) {
+            String n = best(s.id, w, h);
+            if (s.albumsOff.isEmpty() && isAllOf(showing, s)) {
+                c += count(s.id, n);
+                continue;
+            }
+            Set<String> l = namesOf(s.id, n);
+            narrow(l, showing, s);
+            c += l.size();
+        }
         return c;
     }
 
@@ -703,9 +910,16 @@ final class Store {
         List<String> a = unseen(w, h);
         if (a.isEmpty()) {
             synchronized (state) {
-                for (Source s : sourcesOf(showing()))
-                    if (seen.remove(s.id) != null)
-                        seenChanged = true;
+                for (Source s : sourcesOf(showing())) {
+                    Set<String> only = only(showing(), s), v = seen.get(s.id);
+                    if (v == null)
+                        continue;
+                    if (only != null)           /* the round of its other albums goes on */
+                        v.removeAll(only);
+                    else
+                        seen.remove(s.id);
+                    seenChanged = true;
+                }
             }
             a = unseen(w, h);
         }
@@ -718,9 +932,11 @@ final class Store {
 
     private List<String> unseen(int w, int h) {
         List<String> a = new ArrayList<>();
-        for (Source s : sourcesOf(showing())) {
+        String showing = showing();
+        for (Source s : sourcesOf(showing)) {
             String n = best(s.id, w, h), cursor = null;
             Set<String> all = namesOf(s.id, n);
+            narrow(all, showing, s);
             synchronized (state) {
                 if (quota(s.id) != null)
                     cursor = text(state.get(s.id).get("cursor"));
@@ -794,6 +1010,18 @@ final class Store {
                 d.put("error", st.get("error"));
                 d.put("offline", down.containsKey(s.id));
             }
+            List<Object> l = new ArrayList<>();
+            Set<String> all = photosOf(s.id);
+            for (Album b : albumsOf(s)) {
+                Map<String, Object> x = new LinkedHashMap<>();
+                x.put("id", s.choice(b));
+                x.put("name", b.name);
+                x.put("enabled", s.has(b));
+                x.put("photos", here(b, all));
+                x.put("failed", b.failed);
+                l.add(x);
+            }
+            d.put("albums", l);
             a.add(d);
         }
         return a;
@@ -940,8 +1168,9 @@ final class Store {
         String cursor;                          /* the last new one that came */
     }
 
-    /* With a quota: which photos to have next, none twice in a round.  Without: all. */
-    private Work choose(List<String> ids, String id) {
+    /* With a quota: which photos to have next, none twice in a round.  Without: all.  When
+       only some albums of the source are showing, they are what comes, and the others can go. */
+    private Work choose(List<String> ids, String id, Set<String> only, Set<String> out) {
         Work k = new Work();
         Set<String> have = photosOf(id), shown, skip;
         Integer quota;
@@ -959,9 +1188,21 @@ final class Store {
         }
         skip = new HashSet<>(shown);
         shown.retainAll(have);
-        Set<String> unseen = new HashSet<>(have);
+        Set<String> unseen = new HashSet<>(have), idle = new HashSet<>(have);
+        List<String> wanted = new ArrayList<>(ids);
+        if (only != null)
+            wanted.retainAll(only);
+        if (only != null && !wanted.isEmpty()) {
+            ids = wanted;
+            idle.removeAll(only);
+        } else {
+            idle.retainAll(out);
+        }
+        shown.removeAll(idle);
         unseen.removeAll(shown);
+        unseen.removeAll(idle);
         List<String> keep = after(cursor, unseen);
+        k.old.addAll(after(cursor, idle));
         k.old.addAll(after(cursor, shown));
         /* over the quota, a little is fine: what was shown goes first, then the last to come */
         if (have.size() > quota + quota / 20) {
@@ -1089,6 +1330,68 @@ final class Store {
         return new ArrayList<>(ids);
     }
 
+    /** of a manifest; null when it has none */
+    static List<Album> albumsIn(byte[] data) {
+        List<String> ids = photoIDsIn(data);
+        if (ids == null)
+            return null;
+        Map<String, Object> d;
+        try { d = map(Json.parse(new String(data, "UTF-8"))); } catch (IOException e) { throw new AssertionError(e); }
+        Set<String> good = new HashSet<>(ids);
+        Map<String, Album> all = new LinkedHashMap<>();
+        Map<String, Set<String>> in = new HashMap<>();
+        for (Object o : list(d.get("albums"))) {
+            Map<String, Object> x = map(o);
+            if (!isLine(x.get("id")) || all.containsKey(x.get("id")))
+                continue;
+            Album a = new Album();
+            a.id = text(x.get("id"));
+            a.name = isLine(x.get("name")) ? text(x.get("name")) : a.id;
+            a.failed = Boolean.TRUE.equals(x.get("error"));
+            in.put(a.id, new HashSet<String>());
+            all.put(a.id, a);
+        }
+        for (Object p : all.isEmpty() ? Collections.emptyList() : list(d.get("photos")))
+            if (good.contains(map(p).get("id")))
+                for (Object a : list(map(p).get("albums")))
+                    if (in.containsKey(a))
+                        in.get(a).add(text(map(p).get("id")));
+        for (Album a : all.values())
+            a.photos = a.failed ? null : in.get(a.id);
+        return all.isEmpty() ? null : new ArrayList<>(all.values());
+    }
+
+    /* Takes over what a server says about its albums.  One it could not load keeps the
+       photos it had.  Returns those of albums that it no longer offers. */
+    private Set<String> takeAlbums(List<Album> now, String id) {
+        synchronized (state) {
+            List<Album> gone = new ArrayList<>(), old = albums.get(id);
+            for (Album was : old == null ? new ArrayList<Album>() : old) {
+                Album is = null;
+                if (now != null)
+                    for (Album a : now)
+                        if (a.id.equals(was.id))
+                            is = a;
+                if (is == null && now != null)
+                    gone.add(was);
+                if (is != null && is.failed) {
+                    is.photos = was.photos;
+                    if (is.name.equals(is.id))
+                        is.name = was.name;
+                }
+            }
+            if (now != null)
+                albums.put(id, now);
+            else
+                albums.remove(id);
+            saveAlbums();
+            Set<String> photos = photosIn(gone);
+            if (now != null)
+                photos.removeAll(photosIn(now));
+            return photos;
+        }
+    }
+
     private static boolean isImage(byte[] b) {
         int n = b.length;
         if (n < 1000)
@@ -1103,9 +1406,12 @@ final class Store {
     }
 
     /* what the server has now; null and an error when it did not say */
-    private static List<String> listOf(String url, String[] error) {
+    private static List<String> listOf(String url, List<Album> albums, String[] error) {
         Answer a = get(endpoint(url, "manifest.php", null));
         List<String> ids = photoIDsIn(a.body);
+        List<Album> offered = albumsIn(a.body);
+        if (offered != null)
+            albums.addAll(offered);
         error[0] = a.error;
         if (ids == null && a.code != 0) {       /* 0: no connection, the page will not load either */
             a = get(url);
@@ -1179,8 +1485,8 @@ final class Store {
         main.execute(() -> { if (listener != null) listener.run(); });
     }
 
-    /* with state locked */
-    private int deleteGone(Set<String> listed, String id, Map<String, Object> st) {
+    /* With state locked.  sure: photos that are meant to go, however many they are */
+    private int deleteGone(Set<String> listed, Set<String> sure, String id, Map<String, Object> st) {
         Set<String> have = photosOf(id), absent = new HashSet<>(have);
         Map<String, Object> was = map(st.get("missing")), missing = new HashMap<>();
         double now = System.currentTimeMillis() / 1000, last = st.get("lastCount") instanceof Number ? ((Number) st.get("lastCount")).doubleValue() : 0;
@@ -1191,6 +1497,8 @@ final class Store {
         int needed = absent.size() * 2 > have.size() ? GONE_CHECKS_MANY : GONE_CHECKS;
         for (String i : absent) {
             int c = integer(was.get(i)) + (count ? 1 : 0);
+            if (count && sure.contains(i))      /* as if the first checks were behind it */
+                c = Math.max(c, needed - GONE_CHECKS + 1);
             if (c < needed) {
                 missing.put(i, c);
                 continue;
@@ -1257,10 +1565,26 @@ final class Store {
         return null;
     }
 
+    /* of these albums, as the server says now; null for no albums */
+    private Set<String> photosNow(List<Album> some, String id) {
+        if (some.isEmpty())
+            return null;
+        Set<String> photos = new HashSet<>();
+        synchronized (state) {
+            for (Album a : albums.containsKey(id) ? albums.get(id) : some)
+                for (Album b : some)
+                    if (a.id.equals(b.id) && a.photos != null)
+                        photos.addAll(a.photos);
+        }
+        return photos;
+    }
+
     /* All photos of all sources, or as many as fit, for both orientations: first the
        one in use, so that every album can be shown soon, then the other, so that a
        turn needs no server. */
-    private boolean syncAll(List<Source> todo, int w, int h, double limit) {
+    private boolean syncAll(List<Source> todo, Map<String, List<Album>> showing, int w, int h, double limit) {
+        Map<String, String> partly = new HashMap<>();
+        Map<String, Set<String>> without = new HashMap<>();
         Map<String, List<String>> lists = new HashMap<>();
         Map<String, String> errors = new HashMap<>();
         Map<String, Set<String>> failed = new HashMap<>();
@@ -1269,7 +1593,8 @@ final class Store {
 
         for (Source t : todo) {
             String[] error = {null};
-            List<String> ids = listOf(t.url, error);
+            List<Album> offered = new ArrayList<>();
+            List<String> ids = listOf(t.url, offered, error);
             added.put(t.id, new int[1]);
             failed.put(t.id, new HashSet<String>());
             answered(ids != null || EMPTY.equals(error[0]), t.id);
@@ -1277,11 +1602,28 @@ final class Store {
                 errors.put(t.id, error[0] == null ? "no answer" : error[0]);
                 continue;
             }
+            Set<String> sure = takeAlbums(offered.isEmpty() ? null : offered, t.id), out = leftOut(offered, t.albumsOff), listed = new HashSet<>(ids);
+            StringBuilder failing = new StringBuilder();
+            boolean unknown = false;
+            ids.removeAll(out);
+            sure.addAll(out);
+            for (Album a : offered)
+                if (a.failed && t.has(a)) {
+                    failing.append(failing.length() > 0 ? ", " : "").append(a.name);
+                    unknown |= a.photos == null;
+                    if (a.photos != null)
+                        listed.addAll(a.photos);
+                }
+            listed.removeAll(out);
+            if (failing.length() > 0)
+                partly.put(t.id, "the server cannot load " + failing + " now");
+            without.put(t.id, out);
             lists.put(t.id, ids);
             int gone;
             synchronized (state) {
                 Map<String, Object> st = stateOf(t.id);
-                gone = deleteGone(new HashSet<>(ids), t.id, st);
+                /* unknown: those not listed may be of the album that failed */
+                gone = unknown ? 0 : deleteGone(listed, sure, t.id, st);
                 st.remove("error");
                 st.put("listed", ids.size());
                 st.put("lastOK", System.currentTimeMillis() / 1000);
@@ -1294,7 +1636,7 @@ final class Store {
             Map<String, Work> work = new HashMap<>();
             plan(todo, limit);
             for (Source t : todo)
-                work.put(t.id, choose(lists.get(t.id), t.id));
+                work.put(t.id, choose(lists.get(t.id), t.id, photosNow(showing.get(t.id), t.id), without.containsKey(t.id) ? without.get(t.id) : new HashSet<String>()));
             changed();
             for (int turn = 0; turn < 2; turn++)
                 for (Source t : todo) {
@@ -1321,6 +1663,8 @@ final class Store {
                 error = bad + " photos failed, will retry";
             if (error != null)
                 ok = false;
+            else                /* no reason to ask again sooner: the server answers */
+                error = partly.get(t.id);
             synchronized (state) {
                 if (error != null)
                     stateOf(t.id).put("error", error);
@@ -1375,6 +1719,7 @@ final class Store {
         final double limit = limitMB * 1e6;
         final List<Source> todo = new ArrayList<>();
         final Set<String> known = new HashSet<>();
+        final Map<String, List<Album>> showing = new HashMap<>();       /* the albums of a source that are showing; none for all */
         for (Source s : sources) {
             known.add(s.id);
             if (!s.on)
@@ -1382,7 +1727,9 @@ final class Store {
             Source t = new Source();            /* the main thread may change its own */
             t.id = s.id;
             t.url = s.url;
+            t.albumsOff = new ArrayList<>(s.albumsOff);
             todo.add(t);
+            showing.put(s.id, isAllOf(showing(), s) ? new ArrayList<Album>() : albumsIn(showing(), s));
         }
         queue.execute(() -> {
             boolean ok = false;
@@ -1395,8 +1742,10 @@ final class Store {
                 synchronized (state) {
                     seen.keySet().retainAll(known);
                     state.keySet().retainAll(known);
+                    albums.keySet().retainAll(known);
+                    saveAlbums();
                 }
-                ok = syncAll(todo, w, h, limit);
+                ok = syncAll(todo, showing, w, h, limit);
             } catch (RuntimeException e) {
                 log("checking failed: " + e);
             }

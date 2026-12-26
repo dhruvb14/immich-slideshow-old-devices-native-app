@@ -261,6 +261,74 @@ int main(int c, char **v) { @autoreleasepool {
 	s = [[Store alloc] initWithFolder:hand];
 	OK([s.showing isEqual:mid] && s.mixes[0].sids.count == 2, "the same after a restart");
 
+	/* a server that says which albums it offers */
+	set(@"manifest=1&down=0&n=8&bad=&trunc=");
+	NSString *many = [dir stringByAppendingString:@"-albums"], *url = [NSString stringWithFormat:@"http://127.0.0.1:%@/frame/?album_id=a1", port];
+	s = [[Store alloc] initWithFolder:many];
+	x = [s addSourceNamed:@"" url:url];
+	NSString *dogs = [x.sid stringByAppendingString:@"/d1"], *cats = [x.sid stringByAppendingString:@"/tag:Cats"], *sid = x.sid;
+#define CHOICES(...) [s.choices isEqual:@[@"all", __VA_ARGS__]]
+#define SHOWN(c) (s.showNow = c, count(s))
+	OK((check(s) && count(s) == 8 && CHOICES(sid) && ![s listsAlbums:x]), "an older server: one album, as before");
+	set(@"albums=d1.Dogs.0.5_tag:Cats.Cats.4.8");
+	OK((check(s) && [s albumsOf:x].count == 2 && CHOICES(dogs, cats) && [[s nameOf:dogs] isEqual:@"Dogs"]), "it says its albums: there to pick, by name, without setting anything up");
+	OK(SHOWN(dogs) == 5 && SHOWN(cats) == 4 && SHOWN(nil) == 8 && [s countForSize:L] == 8, "each shows its own photos, one that is in both comes once in all");
+	OK(([[s statusOf:[s albumsOf:x][1] in:x] isEqual:@"4 photos"] && [s.sourceStates[0][@"albums"][1] isEqual:(@{@"id": cats, @"name": @"Cats", @"enabled": @YES, @"photos": @4, @"failed": @NO})]), "and what is told about one");
+	OK((![s change:@{@"mixes": @[@{@"id": @"M", @"name": @"Mix", @"sources": @[cats]}], @"show": dogs}] && [s.showing isEqual:dogs] && SHOWN(@"M") == 4), "an album in a mix, and as the default");
+	s.showNow = nil;
+	s = [[Store alloc] initWithFolder:many]; x = s.sources[0];
+	OK([s.showing isEqual:dogs] && count(s) == 5 && s.mixes.count == 1, "all that after a restart, without the server");
+	showAll(s); s.showNow = cats; [s shown:[s photosForSize:L][0]]; s.showNow = nil;
+	OK(count(s) == 5 && SHOWN(cats) >= 2 && SHOWN(cats) <= 3, "a new round of one album leaves the round of the other");
+	s.showNow = nil;
+
+	set(@"fail=d1");
+	for (int i = 0; i < 30; i++) check(s);
+	OK((count(s) == 5 && CHOICES(dogs, cats, @"M") && [[s nameOf:dogs] isEqual:@"Dogs"] && [[s statusOf:x] hasSuffix:@"the server cannot load Dogs now"]), "an album that cannot be loaded, 30 checks long: its photos stay");
+	s = [[Store alloc] initWithFolder:many]; x = s.sources[0];
+	OK(check(s) && count(s) == 5, "also across a restart");
+	set(@"fail=&albums=d1.Dogs.0.3_tag:Cats.Cats.4.8");
+	check(s);
+	OK(count(s) == 3 && [s.sourceStates[0][@"photos"] intValue] == 8 && ![[s statusOf:x] hasSuffix:@"now"], "back, with 2 photos less: those are no longer shown");
+	check(s); check(s);
+	OK([s.sourceStates[0][@"photos"] intValue] == 7, "and deleted after 3 checks, but not the one that is in the other album");
+
+	set(@"albums=tag:Cats.Cats.6.8");      /* 5 of 7 go */
+	check(s);
+	OK((CHOICES(cats, @"M") || CHOICES(sid, @"M")), "an album switched off on the server is no longer offered");
+	OK([s.showing isEqual:@"all"] && [s.showDefault isEqual:dogs], "its place is taken by all");
+	check(s); check(s);
+	OK([s.sourceStates[0][@"photos"] intValue] == 4, "its photos are gone after 3 checks, also when they were most; an album that shrank keeps its for longer");
+	set(@"albums=d1.Dogs.0.3_tag:Cats.Cats.4.8");
+	OK(check(s) && [s.showing isEqual:dogs] && count(s) == 3, "back on the server: the default again");
+
+	[s album:[s albumsOf:x][0] of:x on:NO]; [s save];
+	OK((CHOICES(cats, @"M") && [s.showing isEqual:@"all"] && count(s) <= 4 && [s countForSize:L] == 4), "switched off on this frame: not shown at once");
+	s = [[Store alloc] initWithFolder:many]; x = s.sources[0];
+	check(s); check(s); check(s);
+	OK(([x.albumsOff isEqual:@[@"d1"]] && [s.sourceStates[0][@"photos"] intValue] == 4 && [[s statusOf:[s albumsOf:x][0] in:x] isEqual:@"Off"]), "and its photos go");
+	[s album:[s albumsOf:x][0] of:x on:YES];
+	OK(check(s) && count(s) == 3, "and on again");
+	[s moveSource:x to:[url stringByAppendingString:@"&x=1"]];
+	OK(([s.showDefault isEqual:[x.sid stringByAppendingString:@"/d1"]] && [s.mixes[0].sids isEqual:@[[x.sid stringByAppendingString:@"/tag:Cats"]]] && check(s) && count(s) == 3), "another address: the same album stays picked");
+	y = [s addSourceNamed:@"Old" url:[url stringByAppendingString:@"&albums=&n=2"]];
+	OK(check(s) && s.choices.count == 6 && SHOWN(y.sid) == 2 && SHOWN(@"all") == 9 && SHOWN(x.sid) == 7, "with a second server: each as a whole too");
+	[s removeSource:x];
+	OK(!s.mixes.count && [s.showing isEqual:@"all"], "a source that goes takes its albums from the mixes");
+
+	NSString *part = [dir stringByAppendingString:@"-part"];
+	set(@"albums=d1.Dogs.0.30_c1.Cats.30.60");
+	s = [[Store alloc] initWithFolder:part];
+	x = [s addSourceNamed:@"" url:url];
+	s.limitMB = 0.101;
+	OK(check(s) && s.streaming && [s countForSize:L] == 10, "more than fits: streaming ahead");
+	s.showNow = [x.sid stringByAppendingString:@"/c1"];
+	OK(s.wantsMore && check(s) && [s countForSize:L] == 10 && !s.wantsMore, "an album just picked, of which nothing was here: it comes");
+	int got = 0;
+	for (int i = 0; i < 3; i++) { got += play(s, 10); check(s); }
+	OK(got == 30, "and all of its 30 photos come by, none of the others' (%d)", got);
+	set(@"albums=");
+
 	/* staying away, and what the keeper does */
 	double now = 1700000000;
 	OK(paused_until("1700001800\n", now) == now + 1800 && !paused_until("1699999999\n", now) && !paused_until("", now), "away for 30 minutes, as older versions wrote it");

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- Only this page's own style and script: test/page.py update writes their hashes -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-1ury74Bd5MjCeq6xr7N+wWdC8r2hChyVjtAB+ZGL0pE='; script-src 'sha256-7o3+rAz55Lj6usSST/gqtkIGWySAbzpT/KZIQJ4EuCk='; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-X7O8Vf6qrkjze78DZJQCQu4OqexQIKvugE+vmxH58ZM='; script-src 'sha256-Ls0+SRGwx2px6vCfit42XB7hsAmU0J37TXQ7CDeBrGo='; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Photo Frame</title>
 <link rel="icon" href="data:,">
@@ -22,6 +22,7 @@ h2 { margin: 28px 16px 7px; font-size: 13px; font-weight: 400; color: #6d6d72; t
 .row { position: relative; display: flex; align-items: center; width: 100%; min-height: 44px; padding: 6px 16px; border: 0; background: #fff; color: inherit; font: inherit; text-align: left; }
 .row + .row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: 1px solid #c8c7cc; }
 .row > .words { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.row.sub { padding-left: 36px; }
 .row small { display: block; font-size: 12px; color: #8e8e93; }
 .row .value { margin-left: 12px; color: #8e8e93; text-align: right; }
 .row .more { margin-left: 10px; color: #c7c7cc; font-size: 22px; line-height: 1; }
@@ -193,6 +194,7 @@ const plural = (n, s) => n + ' ' + s + (n === 1 ? '' : 's');
 const bytes = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.round(n / 1e6) + ' MB';
 const when = t => new Date(t).toLocaleString(undefined, {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
 const host = u => { try { return new URL(u).hostname; } catch (e) { return u; } };
+const several = (s, x) => x.albums.length > ((s.albumsOff || []).length ? 0 : 1);
 const long = s => s >= 172800 ? plural(Math.floor(s / 86400), 'day') : s >= 7200 ? plural(Math.floor(s / 3600), 'hour') : plural(Math.floor(s / 60), 'minute');
 
 /* ---- pages: '' is the first; the others are named in the address, so Back works ---- */
@@ -211,19 +213,33 @@ const pages = {
 			const some = x.listed > x.photos ? x.photos + ' of ' + plural(x.listed, 'photo') + ' here' : plural(x.photos, 'photo') + ' here';
 			return host(s.url) + ' \u00b7 ' + (!s.enabled ? x.photos ? 'Off \u00b7 ' + plural(x.photos, 'photo') + ' kept' : 'Off' : some + ' \u00b7 ' + (x.error || (x.checked ? 'checked ' + when(x.checked) : 'not checked yet')));
 		};
+		const albums = s => {           /* of a source that offers several */
+			const x = st.sources.find(y => y.id === s.id);
+			return !x || !s.enabled || !several(s, x) ? null : x.albums.map(a => {
+				const r = toggle(a.name, a.enabled, on => edit(c => {
+					const y = c.sources.find(z => z.id === s.id), id = a.id.slice(s.id.length + 1);
+					if (!y) return null;
+					y.albumsOff = (y.albumsOff || []).filter(z => z !== id).concat(on ? [] : [id]);
+					return {sources: c.sources};
+				}), !a.enabled ? 'Off' : plural(a.photos, 'photo') + (a.failed ? ' \u00b7 the server cannot load it now' : ''));
+				r.classList.add('sub');
+				return r;
+			});
+		};
 		const used = st.storage.limit ? bytes(st.storage.used) + ' used of ' + bytes(st.storage.limit) : 'Not measured yet';
 		return ['Photo Frame', [
 			group('Now', [
 				row(st.showing.name, {detail: doing}),
 				h('div', {className: 'three'}, button('Previous', 'previous'), button(st.paused ? 'Resume' : 'Pause', st.paused ? 'resume' : 'pause'), button('Next', 'next')),
 				h('div', {className: 'row'}, words('Show for now'), pick)], 'Until the app restarts, or you pick another default below.'),
-			group('Photo sources', [settings.sources.map(s => toggle(s.name, s.enabled, on => edit(c => {
+			group('Photo sources', [settings.sources.map(s => [toggle(s.name, s.enabled, on => edit(c => {
 				const x = c.sources.find(y => y.id === s.id);
 				if (!x) return null;
 				x.enabled = on;
 				return {sources: c.sources};
-			}), status(s), 'source/' + s.id)), row('Add a source\u2026', {go: 'source/new'})],
-				'The address of an immich-slideshow server, as you would open it in a browser. Tap a source to change or delete it. One that is off is neither shown nor checked.'),
+			}), status(s), 'source/' + s.id), albums(s)]), row('Add a source\u2026', {go: 'source/new'})],
+				'The address of an immich-slideshow server, as you would open it in a browser. Tap a source to change or delete it. One that is off is neither shown nor checked.'
+				+ (settings.sources.some(albums) ? ' Below a server that offers several albums are its albums: switch off those this frame should not have.' : '')),
 			group('Album to show', [st.albums.map(a => {
 				const mix = settings.mixes.find(m => m.id === a.id), on = settings.show === a.id;
 				const r = h('div', {className: 'row taps', onclick: () => change({show: a.id})}, h('button', {type: 'button', className: 'words'}, a.name, on && h('small', {}, '\u2713 default')),
@@ -274,9 +290,9 @@ const pages = {
 			});
 		};
 		const gone = c => {
-			const mixes = c.mixes.map(m => Object.assign(m, {sources: m.sources.filter(x => x !== id)})).filter(m => m.sources.length);
+			const mixes = c.mixes.map(m => Object.assign(m, {sources: m.sources.filter(x => x !== id && !x.startsWith(id + '/'))})).filter(m => m.sources.length);
 			const some = {sources: c.sources.filter(x => x.id !== id), mixes};
-			if (c.show !== 'all' && ![...some.sources, ...mixes].some(x => x.id === c.show)) some.show = 'all';
+			if (c.show !== 'all' && ![...some.sources, ...mixes].some(x => x.id === c.show || c.show.startsWith(x.id + '/'))) some.show = 'all';
 			return some;
 		};
 		return [s ? 'Change source' : 'Add a source', [group(null, [a, b], 'The address of an immich-slideshow server, as you would open it in a browser. Another address means other photos: they are loaded anew.'),
@@ -288,11 +304,15 @@ const pages = {
 		const m = settings.mixes.find(x => x.id === id);
 		if (!m && id !== 'new') return null;
 		const [a, name] = field('Name', {value: m ? m.name : '', placeholder: 'Everyone', autocapitalize: 'words'});
-		const boxes = settings.sources.map(s => [s, h('input', {type: 'checkbox', className: 'switch', 'aria-label': s.name, checked: !!m && m.sources.includes(s.id), onclick: e => e.stopPropagation()})]);
+		const offered = s => { const x = state.sources.find(y => y.id === s.id); return x && several(s, x) ? x.albums : []; };
+		const all = [].concat(...settings.sources.map(s => [{id: s.id, name: s.name}, ...offered(s).map(a => ({id: a.id, name: a.name, of: s.id}))]));
+		const boxes = all.map(s => [s, h('input', {type: 'checkbox', className: 'switch', 'aria-label': s.name, checked: !!m && m.sources.includes(s.id), onclick: e => e.stopPropagation(),
+			onchange: e => { if (e.target.checked) for (const [o, i] of boxes) if (o.of === s.id || o.id === s.of) i.checked = false; }})]);      /* a whole source or some of its albums, not both */
 		const save = async () => {
 			const on = boxes.filter(x => x[1].checked).map(x => x[0]);
 			if (!on.length) return say('Pick at least one album');
 			const d = {name: name.value.trim() || on.map(s => s.name).join(' + '), sources: on.map(s => s.id)};
+			if (m) d.sources.push(...m.sources.filter(x => x.includes('/') && !all.some(s => s.id === x) && !d.sources.includes(x)));    /* not offered now: they may come back */
 			await saveLists(c => {
 				if (!m) return {mixes: [...c.mixes, d]};
 				const x = c.mixes.find(y => y.id === id);
@@ -301,7 +321,7 @@ const pages = {
 				return {mixes: c.mixes};
 			});
 		};
-		return [m ? 'Change mix' : 'New mix', [group(null, a), group('Albums in this mix', boxes.map(([s, i]) => h('div', {className: 'row taps', onclick: () => i.click()}, words(s.name), i))),
+		return [m ? 'Change mix' : 'New mix', [group(null, a), group('Albums in this mix', boxes.map(([s, i]) => h('div', {className: 'row taps' + (s.of ? ' sub' : ''), onclick: () => i.click()}, words(s.name), i))),
 			m && group(null, row('Delete this mix', {cls: 'red', tap: () => { if (confirm('Delete the mix \u201c' + m.name + '\u201d? Its albums stay.')) saveLists(c => Object.assign({mixes: c.mixes.filter(x => x.id !== id)}, c.show === id && {show: 'all'})); }}))], save];
 	},
 

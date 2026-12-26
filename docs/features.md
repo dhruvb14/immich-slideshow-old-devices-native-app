@@ -20,10 +20,28 @@ Any number of them.
   photos** from this device.
 - One that is off is neither shown nor checked. Its photos stay until removed.
 
+### A server with several albums
+
+A server newer than 2.4.0 says which albums it offers and which photos are in each. The
+app takes that over at every check, so one server can feed several frames: give each the
+same address and pick its album, with nothing to set up per album.
+
+- With two albums or more, they are listed below their source, each with a switch for
+  **this frame only**. One that is off is not shown, and its photos go from the device.
+- They can be picked under *Album to show*, for now, in mixes and in Home Assistant like
+  any other. A photo in two albums is saved once and comes once in **All albums**.
+- An album added on the server appears by itself. One disabled there is no longer
+  offered at the next check, and its photos go after 3 checks. If it was the default, all
+  albums are shown until it is back.
+- An album the server **could not load** just now, or that was deleted in Immich (3.0 or newer) but is
+  still enabled on the server, keeps its photos here, however long it takes. Settings says
+  so. To be rid of it, disable it on the server or switch it off on the frame.
+- Older servers do not say this: there a source is one album, as before.
+
 ## Albums and mixes
 
 *Settings > Album to show* is the default, also after a restart: **All albums**,
-one source, or a **mix**, a saved combination of sources under a name. The (i)
+one source, one of its albums, or a **mix**, a saved combination of these under a name. The (i)
 next to a mix changes or deletes it.
 
 Tap the photo, then **Albums**, to show another one for now: until you pick
@@ -39,7 +57,8 @@ needs no server. After an error it tries again in 2 minutes.
 
 A photo that is no longer listed is deleted after 3 checks in a row, or 24 when
 more than half would go: a server that fails to read one album sends a shorter
-list, not an error.
+list, not an error. Newer servers say so ([above](#a-server-with-several-albums)), and
+nothing of that album is deleted.
 
 ## Storage limit and streaming ahead
 
@@ -50,7 +69,8 @@ in GB can be set instead; the 2 GB stay free in any case. A photo takes roughly
 When all albums fit, they are saved whole. When they do not, the frame **streams
 ahead** by itself and Settings says so:
 
-- Every album that is on gets an equal share. Small ones that need less are
+- Every source that is on gets an equal share; while only some of its albums are shown,
+  the share is theirs. Small ones that need less are
   saved whole and leave the rest to the others.
 - Photos not shown yet come first. Those that were shown make room for the next
   ones, at every check and as soon as a quarter of an album's share was shown.
@@ -163,6 +183,7 @@ appears in Home Assistant with its albums to pick from, buttons and a few number
 | `config.json` | everything in Settings |
 | `state.json` | per source: last check, error, share, place in the album |
 | `seen.json` | per source: photos shown in this round |
+| `albums.json` | per source: the albums its server offers, and which photos are in each |
 | `cache/<source>/<width>x<height>/<photo>.jpg` | the photos |
 | `app.log` | checks and errors |
 | `pause-until` | while staying away: the time it ends (seconds since 1970), or `until switched back on` |
