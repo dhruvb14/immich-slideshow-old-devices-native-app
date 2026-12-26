@@ -10,10 +10,10 @@ def picture(asset, w, h):
     pw, ph = (w, w * 9 // 16) if n % 2 else (h * 3 // 4, h)
     if pw > w: pw, ph = w, w * 4 // 3
     x0, y0 = (w - pw) // 2, (h - ph) // 2
-    rows = []
+    rows, full = [], bytes(v * (pw + x) // (2 * pw) for x in range(pw) for v in c)
     for y in range(h):
         if not y0 <= y < y0 + ph: rows.append(bytes(1 + 3 * w)); continue
-        line = b"".join(bytes(v * (pw + x) // (2 * pw) * (ph + y - y0) // (2 * ph) for v in c) for x in range(pw))
+        line = full.translate(bytes(v * (ph + y - y0) // (2 * ph) for v in range(256)))      # pixel by pixel took so long that the app gave up
         rows.append(b"\0" + bytes(3 * x0) + line + bytes(3 * (w - pw - x0)))
     chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"".join(rows), 1)) + chunk(b"IEND", b"")

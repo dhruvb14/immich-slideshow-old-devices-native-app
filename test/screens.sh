@@ -52,7 +52,7 @@ start() {       # and wait until both sources were checked and their photos are 
 }
 shot() {        # shot PANEL FILE
 	rm -f "$D/snapshot.png"; echo "$1" > "$D/snapshot-request"
-	for _ in $(seq 60); do [ -s "$D/snapshot.png" ] && break; sleep 0.5; done
+	for _ in $(seq 240); do [ -s "$D/snapshot.png" ] && break; sleep 0.5; done
 	mv "$D/snapshot.png" "$OUT/$2.png" || { echo "no picture of $2" >&2; cat "$D/app.log"; exit 2; }
 }
 
@@ -104,9 +104,10 @@ bad=0
 for f in "$OUT"/*.png $WANT/*.png; do basename "$f"; done | sort -u > build/sim/names
 while read -r f; do
 	printf '%-26s ' "$f"
-	if [ ! -f "$WANT/$f" ]; then echo "new"; bad=1
-	elif [ ! -f "$OUT/$f" ]; then echo "missing"; bad=1
-	else build/sim/shotdiff "$WANT/$f" "$OUT/$f" "$OUT/${f%.png}.diff.png" || bad=1; fi
+	if [ ! -f "$WANT/$f" ]; then echo "new"
+	elif [ ! -f "$OUT/$f" ]; then echo "missing"
+	else build/sim/shotdiff "$WANT/$f" "$OUT/$f" "$OUT/${f%.png}.diff.png" && continue; fi
+	bad=3; echo "$f" >> "$OUT/changed.txt"
 done < build/sim/names
 [ $bad = 0 ] || echo "The screens changed. Meant to? test/screens.sh update, and commit."
-exit $bad
+exit $bad      # 3: only pictures changed

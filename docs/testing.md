@@ -17,10 +17,21 @@ limits it to those Android versions.
 | Android: comes back after a crash, a hang, a kill, a restart; back to the other home screen | `android/test/device.sh staying` |
 | Screens on the real device | `./snapshot.sh IPAD_IP [settings\|storage\|albums\|mix]` |
 
-GitHub Actions runs the same for pull requests and on `main`
-(`.github/workflows/ios.yml` and `android.yml`), not when only `*.md` files changed,
-and keeps the built apps and the pictures as downloads. It has few Macs: a job that
-waited 15 minutes for one is cancelled, which is not a failed test; run it again.
+On GitHub there are two workflows:
+
+- **Tests** (`tests.yml`), for every pull request and `main`: `test/run.sh`,
+  `android/test/run.sh`, and that both apps build. A change to one app runs only that
+  app's (`.github/affects.sh`); one to only `*.md` files runs none.
+- **UI tests** (`ui.yml`), the simulator and the emulators: every night on `main`. A
+  failure opens the issue *UI tests fail on main*, brought up to date every night and
+  closed when they pass. Also by hand (**Actions**, **UI tests**, **Run workflow**), and
+  in a pull request that gets the label `ui-tests`. GitHub's machines are slow, so a test
+  whose picture differs runs twice, and only what differs both times counts.
+
+GitHub keeps the built apps and the pictures as downloads. It has few Macs: a job that
+waited 15 minutes for one is cancelled, which is not a failed test; run it again. It
+also stops nightly runs after 60 days without a commit; **Actions** then has a button
+to go on.
 
 The Android versions are 5.0, 6, 7.1, 8.0, 10, 12, 14 and 16, listed in
 `android/test/versions`. Each needs its emulator image once, 2 to 4 GB:
@@ -47,10 +58,16 @@ the app in it reaches the server at `127.0.0.1`, on GitHub's machines too.
 `test/screens.sh` runs the app in an iOS 18 simulator with made-up photos, takes
 a picture of every screen and compares it with `test/screenshots/ios/`. When
 more than 8 pixels of a picture changed it fails, and `build/screens/` has the new
-picture and a `.diff.png` with the changes in red (on GitHub: the *screens*
+picture and a `.diff.png` with the changes in red (on GitHub: the *screens-ios*
 download of the run).
 
-Changed on purpose? `test/screens.sh update`, look at the pictures, commit them.
+**In a pull request** with the label `ui-tests` a changed picture is not a failure. GitHub
+commits it to the branch and shows it in a comment, before and after: look at them before
+merging, and `git pull` before you go on. The tests of that commit wait for an approval;
+pushing an empty one (`git commit --allow-empty`) starts them without. On `main`, and in a
+pull request from a fork, changed pictures do fail.
+
+On your own computer: `test/screens.sh update`, look at the pictures, commit them.
 If only GitHub's pictures differ, take the ones from its download. It needs Xcode
 and takes about 3 minutes.
 
