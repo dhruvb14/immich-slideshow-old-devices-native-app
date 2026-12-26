@@ -1,21 +1,40 @@
 name: Release
-# Publish a release on GitHub's Releases page, with the tag v1.2.3 when the file
-# VERSION says 1.2.3.  This tests and builds both apps and adds them to that release.
-# docs/releasing.md has the steps.
+# Publish a release on GitHub's Releases page, with a tag such as v1.2.3.  This makes it a
+# draft and opens a pull request that changes the file VERSION to 1.2.3.  Once that is
+# merged, this tests and builds both apps, and publishes the release with them.
+# docs/releasing.md has the steps, .github/release.sh does them.
 on:
   release:
     types: [published]
+  push:
+    branches: [main]
+    paths: [VERSION]
 permissions:
   contents: read
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write         # the branch with the new version; a draft instead of the release
+      pull-requests: write
+    outputs:
+      tag: ${{ steps.it.outputs.tag }}        # none: nothing to build yet
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - id: it
+        run: .github/release.sh plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
   ipad:
+    needs: plan
+    if: needs.plan.outputs.tag
     runs-on: macos-15-intel     # the ARM ones (macos-15) are often all taken
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Is the tag the same as in VERSION?
-        run: |
-          [ "$GITHUB_REF_NAME" = "v$(cat VERSION)" ] || { echo "::error::the tag is $GITHUB_REF_NAME, but VERSION says $(cat VERSION): it has to be v$(cat VERSION)"; exit 1; }
       - run: test/run.sh
       - run: ./package.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -24,13 +43,12 @@ jobs:
           path: build/*.deb
           if-no-files-found: error
   android:
+    needs: plan
+    if: needs.plan.outputs.tag
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Is the tag the same as in VERSION?
-        run: |
-          [ "$GITHUB_REF_NAME" = "v$(cat VERSION)" ] || { echo "::error::the tag is $GITHUB_REF_NAME, but VERSION says $(cat VERSION): it has to be v$(cat VERSION)"; exit 1; }
       - run: android/test/run.sh
       - name: Build and sign
         env:
@@ -51,8 +69,8 @@ jobs:
           name: release-android
           path: '*.apk'
           if-no-files-found: error
-  attach:
-    needs: [ipad, android]
+  publish:
+    needs: [plan, ipad, android]
     # one of them is enough: GitHub may have no Mac free. "Re-run failed jobs" adds the other.
     if: always() && (needs.ipad.result == 'success' || needs.android.result == 'success')
     runs-on: ubuntu-24.04
@@ -63,11 +81,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.plan.outputs.tag }}
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: gh run download "$GITHUB_RUN_ID" -p 'release-*' -D files
-      - run: gh release upload "$GITHUB_REF_NAME" files/*/* --clobber
-      - name: Write the changelog, if the release has no text
-        run: |
-          [ -z "$(gh release view "$GITHUB_REF_NAME" --json body -q .body)" ] || exit 0
-          gh api "repos/$GH_REPO/releases/generate-notes" -f tag_name="$GITHUB_REF_NAME" -q .body > notes.md
-          gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
+      - run: .github/release.sh publish files/*/*

@@ -23,6 +23,7 @@ android() {     # android API PORT: both kinds, on one emulator
 }
 
 part scripts scripts
+part release test/release.sh &
 part ipad-logic test/run.sh &
 part ipad-screens test/screens.sh &
 part ipad-package ./package.sh &

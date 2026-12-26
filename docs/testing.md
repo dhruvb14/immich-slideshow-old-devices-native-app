@@ -11,6 +11,7 @@ limits it to those Android versions.
 | Remote control, over the network | in both of these: `test/remote.py` sends the same requests to each app's own server |
 | Home Assistant | in both too: `test/mqtt.py` plays the MQTT broker, also ones that misbehave |
 | Compiles for the iPad | `./build.sh` |
+| Releasing: from the tag to the published files | `test/release.sh`, against an invented GitHub |
 | Screens look as before | `test/screens.sh`, in a simulator |
 | Android: compiles | `android/build.sh` |
 | Android: screens look as before, taps, swipes and the remote control work | `android/test/device.sh`, in an emulator |

@@ -50,7 +50,8 @@ the local run. Say so in a comment on the PR: the commit, and the last line of
 ## Releases
 
 The owner publishes them on GitHub's Releases page ([docs/releasing.md](docs/releasing.md)).
-Never create or push a tag, or create a release.
+Never create or push a tag, or create a release. Do not change `VERSION` unless the owner
+asks for it: merging that publishes a release.
 
 ## Never in the repository
 
