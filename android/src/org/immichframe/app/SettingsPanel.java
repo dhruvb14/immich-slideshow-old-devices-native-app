@@ -60,6 +60,10 @@ final class SettingsPanel extends Panel {
     private interface Row { TextView get(); }       /* as it is by then */
     private void scrollTo(Row r) {
         scroll.postDelayed(() -> {
+            if (!r.get().isLaidOut()) {     /* just drawn again: it is nowhere yet */
+                scrollTo(r);
+                return;
+            }
             int[] row = new int[2], top = new int[2];
             r.get().getLocationInWindow(row);
             scroll.getLocationInWindow(top);

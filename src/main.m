@@ -674,7 +674,10 @@ static UIImage *trimmed(UIImage *raw)
 		section = [what hasPrefix:@"broker"] ? @selector(editBroker) : [what hasPrefix:@"certificate"] ? @selector(showCertificate) : @selector(showRemote);
 	}
 #endif
+	static NSTimeInterval ready;
+	NSTimeInterval t = [NSProcessInfo processInfo].systemUptime;
 	if (sheet && !self.presentedViewController) {
+		ready = t + (section ? 3 : 0);  /* it scrolls after a second, and the certificate opens after another */
 		if (albums)
 			[self pickAlbum];
 		else
@@ -687,8 +690,10 @@ static UIImage *trimmed(UIImage *raw)
 			[(SettingsController *)((UINavigationController *)self.presentedViewController).viewControllers[0] performSelector:section withObject:nil afterDelay:1];
 		if (mix)
 			[(SettingsController *)((UINavigationController *)self.presentedViewController).viewControllers[0] editMix:nil];
-		return;         /* taken at the next tick, when it is up */
+		return;         /* taken at a later tick, when it is up */
 	}
+	if (sheet && t < ready)
+		return;
 	[[NSFileManager defaultManager] removeItemAtPath:req error:NULL];
 	UIView *w = self.view.window;
 	UIGraphicsBeginImageContextWithOptions(w.bounds.size, YES, 1);
