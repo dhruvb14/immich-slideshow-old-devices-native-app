@@ -86,6 +86,13 @@ final class Store {
 
     void close() { queue.shutdown(); }
 
+    /* Staying away: until a time, or FOR_GOOD, until switched back on.  Not a time far away:
+       with a wrong clock one more than an hour ahead does not count. */
+    static final long FOR_GOOD = -1;
+
+    /** saved, or 0 when it is over */
+    static long awayUntil(long saved, long now) { return saved == FOR_GOOD || saved > now && saved < now + 3600000 ? saved : 0; }
+
     synchronized void log(String line) {
         File f = new File(folder, "app.log");
         if (f.length() > 256 * 1024)

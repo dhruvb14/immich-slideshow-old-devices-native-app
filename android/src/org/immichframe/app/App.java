@@ -63,7 +63,9 @@ public class App extends Application implements Remote.Frame {
 
     @Override public String cannotRestart() {
         return screen == null || !screen.running() ? "the frame is not on screen, and could not open itself again"
-                : Keeper.isHome(this) || Keeper.canOpenItself() ? null
+                : Keeper.isHome(this) ? null
+                : Keeper.awayUntil(this) != 0 ? "the frame was told to stay away, and would not come back by itself"
+                : Keeper.canOpenItself() ? null
                 : "this version of Android does not let the app open itself again, as it is not the home screen";
     }
 

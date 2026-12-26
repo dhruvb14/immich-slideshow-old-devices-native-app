@@ -143,6 +143,24 @@ if [ "${1:-}" = staying ]; then
 	be_home; ok "switched on and picked: the home screen" front
 	open --es panel staying; sleep 2; tap "Go back to Android"; ok "the button goes back to $own" "front $own"
 	key 3; ok "and Home, too" "front $own"
+	tap_() { open --es panel staying; sleep 2; tap "$1"; }
+	waits() { sh_ dumpsys alarm | grep "Alarm{.*$PKG" >/dev/null; }
+	be_home; tap_ "Stay away until"; ok "away: gives the home screen back to $own" "front $own"
+	key 3; ok "and Home does not open it" "front $own"
+	a install -r build/android/PhotoFrame.apk >/dev/null 2>&1; reboot_
+	ok "away: an update and a restart do not open it" "! within 60"
+	open; sleep 5; ok "its icon does" front
+	old=$(pid); open --es panel crash; ok "away: a crash does not" "! within 20 $old"
+	open; sleep 5; ok "its icon does, again" front
+	if [ "$API" -lt 29 ]; then old=$(pid); open --es panel hang; ok "away, but in use: a hang does" "within 100 $old"; sleep 3; fi
+	key 3; ok "left: nothing waits to open it" "! waits"
+	tap_ "Bring the frame back"; pick_home; ok "brought back: the home screen again" front
+	sh_ pm disable $PKG/$PKG.Home >/dev/null
+	if [ "$API" -lt 29 ]; then
+		tap_ "Stay away until"; key 3; ok "away, not the home screen: nothing waits to open it" "! waits"
+		tap_ "Bring the frame back"; key 3; ok "brought back: not the home screen, as before" "front $own"
+		ok "but it opens again later" waits
+	fi
 	bt=$(ls -d "$SDK"/build-tools/[0-9]* | sort -V | tail -1)
 	"$bt/aapt2" link -o "$OUT/x.zip" -I "$(ls "$SDK"/platforms/android-3[4-9]/android.jar | head -1)" --manifest android/test/launcher.xml
 	"$bt/zipalign" -f 4 "$OUT/x.zip" "$OUT/x.apk"
@@ -230,6 +248,10 @@ ok "accepted: connects" "heard '/status online' && api GET mqtt | grep '\"truste
 api POST mqtt -d '{"accepted": null}' >/dev/null; sleep 5
 ok "forgotten: refused again" "api GET mqtt | grep 'not trusted by this device' >/dev/null"
 api POST mqtt -d '{"on": false}' >/dev/null; rm -f "$OUT"/mqtt*
+be_home; open --es panel staying; sleep 2; tap "Stay away until"; open --es panel none; sleep 5; old=$(pid)
+ok "opened from its icon after it was the home screen: known to be on screen" '[ -n "$(photo)" ] && api POST next | grep ok >/dev/null'
+ok "told to stay away: does not restart, as nothing would open it again" "api POST restart | grep 'told to stay away' >/dev/null && sleep 3 && [ '$old' = \"\$(pid)\" ]"
+open --es panel staying; sleep 2; tap "Bring the frame back"; pick_home; sh_ pm disable $PKG/$PKG.Home >/dev/null
 open --es panel remote; sleep 3; tap "Control over the network" switch; sleep 2; open --es panel none
 ok "switched off: nothing listens" "! api GET state >/dev/null"
 a forward --remove "tcp:$F" >/dev/null; calm
@@ -241,7 +263,11 @@ for i in $(seq 15); do
 	[ "$(shuffle)" != "$was" ] || lost=$((lost + 1))
 done
 ok "quick taps in Settings: none of 15 is lost ($lost)" "[ $lost = 0 ]"; open --es panel none; calm
-N=1 config 1000 3600 ''; be_home; panel staying home; calm; sh_ pm disable $PKG/$PKG.Home >/dev/null
+
+N=1 config 1000 3600 ''; panel staying staying; be_home; panel staying home
+open --es panel staying; sleep 2; tap "Stay away until"
+open --es panel none; sleep 8           # opened again, it looks for new photos first
+open --es panel bar; shot away 1; panel staying staying-away; calm; sh_ pm disable $PKG/$PKG.Home >/dev/null
 rm -f "$OUT"/x*.png
 
 if [ "${1:-}" = update ]; then

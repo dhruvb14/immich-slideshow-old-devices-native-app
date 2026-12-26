@@ -1,4 +1,5 @@
 #import "Settings.h"
+#include "keeper.h"
 #import "Cert.h"
 
 #define PAUSE_FILE @"/pause-until"
@@ -345,10 +346,12 @@ static NSString *const brokerKeys[] = {@"host", @"port", @"user", @"password", @
 {
 	[self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:STORAGE] atScrollPosition:1 animated:NO];
 }
-- (void)showRemote
+- (void)showStaying { [self show:LEAVE]; }
+- (void)showRemote { [self show:REMOTE]; }
+- (void)show:(NSInteger)section
 {
 	for (int i = 0; i < 2; i++) {   /* the first time it only guesses how high the rows are */
-		[self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:REMOTE] atScrollPosition:1 animated:NO];
+		[self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:section] atScrollPosition:1 animated:NO];
 		[self.tableView layoutIfNeeded];
 	}
 }
@@ -480,13 +483,15 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 	return c;
 }
 
-- (double)pausedUntil
+static double pausedUntil(Store *store)
 {
-	NSString *s = [NSString stringWithContentsOfFile:[_store.folder stringByAppendingString:PAUSE_FILE]
+	NSString *s = [NSString stringWithContentsOfFile:[store.folder stringByAppendingString:PAUSE_FILE]
 						encoding:NSUTF8StringEncoding error:NULL];
-	double t = s.doubleValue;
-	return t > [NSDate date].timeIntervalSince1970 ? t : 0;
+	return paused_until(s.UTF8String ?: "", [NSDate date].timeIntervalSince1970);
 }
+
++ (BOOL)away:(Store *)store { return pausedUntil(store) != 0; }
++ (BOOL)awayForGood:(Store *)store { return pausedUntil(store) < 0; }
 
 #pragma mark table
 
@@ -503,7 +508,7 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 	case NIGHT:     return 3;
 	case HOME:      return 2;
 	case REMOTE:    return _remote.on ? 5 : 1;
-	default:        return 1;
+	default:        return pausedUntil(_store) ? 1 : 2;
 	}
 }
 
@@ -537,7 +542,8 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 	if (s == REMOTE)
 		return @"Lets a computer in your home network that has the token control this frame and change its settings. Encrypted with a key made on this device, so programs have to be told to accept that key. For the home network only: never open it to the internet.";
 	if (s == LEAVE)
-		return @"Otherwise the photo frame comes back 5 minutes after you press Home.";
+		return pausedUntil(_store) < 0 ? @"The app still opens from its icon. That does not switch this off."
+			: @"Otherwise the photo frame comes back 5 minutes after you press Home.";
 	return nil;
 }
 
@@ -607,11 +613,13 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 		return c;
 	}
 	default: {
-		time_t until = [self pausedUntil];
+		time_t until = pausedUntil(_store);
 		char when[16];
+		if (!until)
+			return [self cell:r ? @"Stay away until I switch it back on" : @"Stay away for 30 minutes" detail:nil toggle:0 on:NO];
 		strftime(when, sizeof when, "%H:%M", localtime(&until));
-		return [self cell:until ? @"Bring the frame back as usual" : @"Stay away for 30 minutes"
-			   detail:until ? [NSString stringWithFormat:@"The frame stays away until %s once you press Home", when] : nil toggle:0 on:NO];
+		return [self cell:@"Bring the frame back as usual" detail:until < 0 ? @"Until then nothing opens it by itself, not even a restart"
+			: [NSString stringWithFormat:@"The frame stays away until %s once you press Home", when] toggle:0 on:NO];
 	}
 	}
 }
@@ -656,10 +664,10 @@ static NSString *hhmm(int m) { return [NSString stringWithFormat:@"%02d:%02d", m
 		[self refresh];
 	} else if (p.section == LEAVE) {
 		NSString *f = [_store.folder stringByAppendingString:PAUSE_FILE];
-		if ([self pausedUntil])
+		if (pausedUntil(_store))
 			[[NSFileManager defaultManager] removeItemAtPath:f error:NULL];
 		else
-			[[NSString stringWithFormat:@"%.0f\n", [NSDate date].timeIntervalSince1970 + 1800]
+			[(p.row ? @FOR_GOOD : [NSString stringWithFormat:@"%.0f\n", [NSDate date].timeIntervalSince1970 + 1800])
 				writeToFile:f atomically:YES encoding:NSUTF8StringEncoding error:NULL];
 		[self refresh];
 	}

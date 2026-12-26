@@ -48,7 +48,7 @@ static UIImage *trimmed(UIImage *raw)
 	Store *_store;
 	UIImageView *_front, *_back;
 	UIView *_dark, *_bar;
-	UILabel *_message, *_info, *_offline;
+	UILabel *_message, *_info, *_offline, *_away;
 	UIButton *_pauseButton;
 	NSMutableArray<NSString *> *_queue;     /* still to show in this round */
 	NSMutableArray<NSString *> *_shown;     /* for going back */
@@ -154,6 +154,16 @@ static UIImage *trimmed(UIImage *raw)
 	_offline.hidden = YES;
 	[v addSubview:_offline];
 
+	_away = [[UILabel alloc] initWithFrame:CGRectMake(0, 28, r.size.width, 28)];
+	_away.autoresizingMask = UIFlexWidth;
+	_away.text = @"This frame will not come back by itself. Settings can change that.";
+	_away.backgroundColor = [UIColor colorWithWhite:0 alpha:0.4];
+	_away.textColor = [UIColor whiteColor];
+	_away.textAlignment = UITextAlignmentCenter;
+	_away.font = [UIFont systemFontOfSize:14];
+	_away.hidden = YES;
+	[v addSubview:_away];
+
 	_dark = [[UIView alloc] initWithFrame:r];
 	_dark.autoresizingMask = UIFlexWidth | UIFlexHeight;
 	_dark.backgroundColor = [UIColor blackColor];
@@ -196,6 +206,7 @@ static UIImage *trimmed(UIImage *raw)
 	_tick = [NSTimer scheduledTimerWithTimeInterval:5 target:self selector:@selector(tick) userInfo:nil repeats:YES];
 	[self tick];
 	[self show:0];
+	[self hintAway];
 }
 
 - (void)stop
@@ -250,6 +261,15 @@ static UIImage *trimmed(UIImage *raw)
 		[self show:0];
 	[self snapshotIfAsked];
 }
+
+/* for some seconds only: it must not burn in */
+- (void)hintAway
+{
+	[NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(hideAway) object:nil];
+	_away.hidden = ![SettingsController awayForGood:_store];
+	[self performSelector:@selector(hideAway) withObject:nil afterDelay:10];
+}
+- (void)hideAway { _away.hidden = YES; }
 
 - (void)updateOffline
 {
@@ -468,7 +488,7 @@ static UIImage *trimmed(UIImage *raw)
 
 #pragma mark touch
 
-- (void)hideBar { _bar.hidden = YES; _barUntil = nil; }
+- (void)hideBar { _bar.hidden = _away.hidden = YES; _barUntil = nil; }
 
 - (void)tapped
 {
@@ -484,6 +504,7 @@ static UIImage *trimmed(UIImage *raw)
 		      (unsigned long)[_store countForSize:_size],
 		      _store.syncing ? @"\nchecking for new ones\u2026" : _store.streaming ? @"\nstreaming ahead" : @""];
 	_bar.hidden = NO;
+	[self hintAway];
 	_barUntil = [NSDate dateWithTimeIntervalSinceNow:10];
 }
 
@@ -552,6 +573,7 @@ static UIImage *trimmed(UIImage *raw)
 	s.syncNow = ^{ [self syncNow]; };
 	s.closed = ^{           /* or a mix opened on top of it: the time limit stays */
 		[self albumChanged];
+		[self hintAway];
 		self->_nextSync = nil;
 	};
 	UINavigationController *n = [[UINavigationController alloc] initWithRootViewController:s];
@@ -618,8 +640,8 @@ static UIImage *trimmed(UIImage *raw)
 {
 	if (access("/Library/LaunchDaemons/org.immichframe.keeper.plist", F_OK))
 		return @"the background job that opens the app again is not installed";
-	if ([NSString stringWithContentsOfFile:DATA @"/pause-until" encoding:NSUTF8StringEncoding error:NULL].doubleValue > [NSDate date].timeIntervalSince1970)
-		return @"the frame was told to stay away for a while, and would not come back before that";
+	if ([SettingsController away:_store])
+		return @"the frame was told to stay away, and would not come back by itself";
 	return nil;
 }
 
@@ -630,7 +652,7 @@ static UIImage *trimmed(UIImage *raw)
 }
 
 /* For looking at the frame from a computer: `echo screen > snapshot-request`
-   (or `bar`, `settings`, `storage`, `mix`, `albums`) in DATA; the picture appears as snapshot.png. */
+   (or `bar`, `settings`, `storage`, `staying`, `mix`, `albums`) in DATA; the picture appears as snapshot.png. */
 - (void)snapshotIfAsked
 {
 	NSString *req = DATA @"/snapshot-request";
@@ -644,15 +666,17 @@ static UIImage *trimmed(UIImage *raw)
 	}
 	if ([what hasPrefix:@"bar"] && _bar.hidden)
 		return [self tapped];
-	BOOL albums = [what hasPrefix:@"albums"], mix = [what hasPrefix:@"mix"], storage = [what hasPrefix:@"storage"], sheet = albums || mix || storage || [what hasPrefix:@"settings"];
-	SEL section = storage ? @selector(showStorage) : NULL;
+	BOOL albums = [what hasPrefix:@"albums"], mix = [what hasPrefix:@"mix"], storage = [what hasPrefix:@"storage"], staying = [what hasPrefix:@"staying"], sheet = albums || mix || storage || staying || [what hasPrefix:@"settings"];
+	SEL section = staying ? @selector(showStaying) : storage ? @selector(showStorage) : NULL;
 #ifdef SCREENS                  /* only there: it has the token on it */
 	if ([what hasPrefix:@"remote"] || [what hasPrefix:@"broker"] || [what hasPrefix:@"certificate"]) {
 		sheet = YES;
 		section = [what hasPrefix:@"broker"] ? @selector(editBroker) : [what hasPrefix:@"certificate"] ? @selector(showCertificate) : @selector(showRemote);
 	}
 #endif
+	static BOOL drawn;
 	if (sheet && !self.presentedViewController) {
+		drawn = NO;
 		if (albums)
 			[self pickAlbum];
 		else
@@ -665,7 +689,12 @@ static UIImage *trimmed(UIImage *raw)
 			[(SettingsController *)((UINavigationController *)self.presentedViewController).viewControllers[0] performSelector:section withObject:nil afterDelay:1];
 		if (mix)
 			[(SettingsController *)((UINavigationController *)self.presentedViewController).viewControllers[0] editMix:nil];
-		return;         /* taken at the next tick, when it is up */
+		return;         /* taken at a later tick, when it is up */
+	}
+	if (sheet && !drawn) {  /* when opening took longer than a tick, it scrolls only now: let it draw that */
+		drawn = YES;
+		[self performSelector:@selector(snapshotIfAsked) withObject:nil afterDelay:1];
+		return;
 	}
 	[[NSFileManager defaultManager] removeItemAtPath:req error:NULL];
 	UIView *w = self.view.window;

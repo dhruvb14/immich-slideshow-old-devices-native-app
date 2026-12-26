@@ -6,7 +6,7 @@ limits it to those Android versions.
 
 | What | How |
 |---|---|
-| Settings, syncing, albums, storage limit, streaming ahead, offline | `test/run.sh`, on a Mac against a fake server (`test/server.py`) |
+| Settings, syncing, albums, storage limit, streaming ahead, offline; when the iPad's background job opens the app | `test/run.sh`, on a Mac against a fake server (`test/server.py`) |
 | The same for Android | `android/test/run.sh`, on any computer |
 | Remote control, over the network | in both of these: `test/remote.py` sends the same requests to each app's own server |
 | Home Assistant | in both too: `test/mqtt.py` plays the MQTT broker, also ones that misbehave |
@@ -14,8 +14,8 @@ limits it to those Android versions.
 | Screens look as before | `test/screens.sh`, in a simulator |
 | Android: compiles | `android/build.sh` |
 | Android: screens look as before, taps, swipes and the remote control work | `android/test/device.sh`, in an emulator |
-| Android: comes back after a crash, a hang, a kill, a restart; back to the other home screen | `android/test/device.sh staying` |
-| Screens on the real device | `./snapshot.sh IPAD_IP [settings\|storage\|albums\|mix]` |
+| Android: comes back after a crash, a hang, a kill, a restart, and not while it stays away; back to the other home screen | `android/test/device.sh staying` |
+| Screens on the real device | `./snapshot.sh IPAD_IP [settings\|storage\|staying\|albums\|mix]` |
 
 On GitHub there are two workflows:
 
@@ -79,7 +79,7 @@ real devices.
 
 ## Not covered
 
-**iOS:** touch, the background job, and anything only iOS 9 does.
+**iOS:** touch, the background job (only its decisions are), and anything only iOS 9 does.
 No hosted machine has an iOS 9 device, so try those on an iPad before a release.
 One trap: iOS 9 crashes on `dictionary[key] = nil`, which newer systems accept.
 

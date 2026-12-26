@@ -456,6 +456,10 @@ broker, and it appears there as a device. Both: [docs/remote-control.md](docs/re
 
 - **iPad, and Android 5 to 9:** press Home. The frame opens again by itself after 5
   minutes. For longer, tap **Stay away for 30 minutes** in Settings first.
+- **For good, on both:** Settings > **Stay away until I switch it back on**. Nothing opens
+  the frame by itself then, not even a restart. Its icon still does, and **Bring the frame
+  back as usual** in Settings ends it. As the home screen on Android, this also goes back
+  to the usual one until then.
 - **Android, as the home screen:** Settings > **Open another app...** The Home button
   brings the frame back.
 - **Android, back to the usual home screen:** Settings > **Go back to Android's home

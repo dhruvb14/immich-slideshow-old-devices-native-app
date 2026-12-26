@@ -60,6 +60,10 @@ final class SettingsPanel extends Panel {
     private interface Row { TextView get(); }       /* as it is by then */
     private void scrollTo(Row r) {
         scroll.postDelayed(() -> {
+            if (!r.get().isLaidOut()) {     /* just drawn again: it is nowhere yet */
+                scrollTo(r);
+                return;
+            }
             int[] row = new int[2], top = new int[2];
             r.get().getLocationInWindow(row);
             scroll.getLocationInWindow(top);
@@ -178,8 +182,10 @@ final class SettingsPanel extends Panel {
         boolean on = Keeper.homeEnabled(frame), home = Keeper.isHome(frame);
         stayingRow = toggle("Be the home screen", !on ? null : home ? "\u2713 it is" : "Not picked in Android yet: tap here", on, v -> {
             Keeper.enableHome(frame, v != 0);
-            if (v != 0)
+            if (v != 0) {
+                Keeper.comeBack(frame);
                 pickHome();
+            }
             refresh();
         }, on && !home ? this::pickHome : null);
         if (home && !Keeper.launchers(frame).isEmpty()) {
@@ -187,15 +193,24 @@ final class SettingsPanel extends Panel {
             row("Go back to Android's home screen", r == null ? "Android asks which one" : "Opens " + Keeper.name(frame, r), null, () -> Keeper.giveHomeBack(frame));
         }
         row("Open another app\u2026", null, null, this::otherApp);
-        if (Keeper.canOpenItself() && !home) {
-            final long until = Keeper.awayUntil(frame);
-            row(until > 0 ? "Bring the frame back as usual" : "Stay away for 30 minutes", until > 0 ? "The frame stays away until "
-                    + new SimpleDateFormat("HH:mm", Locale.US).format(new Date(until)) + " once you press Home" : null, null, () -> {
-                Keeper.stayAway(frame, until == 0);
+        long until = Keeper.awayUntil(frame);
+        if (until != 0)
+            row("Bring the frame back as usual", until == Store.FOR_GOOD ? "Until then nothing opens it by itself, not even a restart"
+                    : "The frame stays away until " + new SimpleDateFormat("HH:mm", Locale.US).format(new Date(until)) + " once you press Home", null, () -> {
+                Keeper.comeBack(frame);
+                if (Keeper.homeEnabled(frame) != on)     /* it was the home screen before */
+                    pickHome();
                 rebuild();
             });
+        else {
+            String back = home ? "Goes back to Android's home screen until then" : null;
+            if (Keeper.canOpenItself())
+                row("Stay away for 30 minutes", back, null, () -> { Keeper.stayAway(frame, System.currentTimeMillis() + 1800000); rebuild(); });
+            if (Keeper.canOpenItself() || home)
+                row("Stay away until I switch it back on", back, null, () -> { Keeper.stayAway(frame, Store.FOR_GOOD); rebuild(); });
         }
-        footer(home ? "The frame opens after a restart, a crash and with the Home button. To see Android's own just once, use \u201cOpen another app\u2026\u201d."
+        footer(until == Store.FOR_GOOD ? "The app still opens from its icon. That does not switch this off."
+                : home ? "The frame opens after a restart, a crash and with the Home button. To see Android's own just once, use \u201cOpen another app\u2026\u201d."
                 : Keeper.canOpenItself() ? "The frame comes back after a restart or a crash, and 5 minutes after you leave it. As the home screen it is there at once."
                 : "This version of Android does not let an app open itself. As the home screen, the frame opens after a restart and a crash.");
         homeAssistant();

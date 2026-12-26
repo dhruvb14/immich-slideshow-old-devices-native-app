@@ -49,7 +49,7 @@ public class FrameActivity extends Activity {
     private ImageView front, back;
     private View dark;
     private LinearLayout bar;
-    private TextView message, info, offline;
+    private TextView message, info, offline, away;
     private Button pause;
     private Panel panel;                        /* Settings or the albums, when open */
     private List<String> queue = new ArrayList<>();             /* still to show */
@@ -60,7 +60,8 @@ public class FrameActivity extends Activity {
     private int again;                          /* and then so many photos on, or back */
     /* uptime in ms; 0: not set */
     private long nextSync, lastSync, lastProbe, awakeUntil, barUntil, panelUntil, lastSave;
-    private final Runnable tick = this::tick, advance = () -> { waiting = false; show(false); };
+    private final Runnable tick = this::tick, advance = () -> { waiting = false; show(false); },
+            hideAway = () -> away.setVisibility(View.GONE);
 
     private static long now() { return SystemClock.elapsedRealtime(); }
     App app() { return (App) getApplication(); }
@@ -110,6 +111,16 @@ public class FrameActivity extends Activity {
         offline.setPadding(dp(8), dp(4), dp(8), dp(4));
         offline.setVisibility(View.GONE);
         root.addView(offline, MATCH, WRAP);
+
+        away = text(14, Color.WHITE);
+        away.setText("This frame will not come back by itself. Settings can change that.");
+        away.setGravity(Gravity.CENTER);
+        away.setBackgroundColor(0x66000000);
+        away.setPadding(dp(8), dp(4), dp(8), dp(4));
+        away.setVisibility(View.GONE);
+        FrameLayout.LayoutParams below = new FrameLayout.LayoutParams(MATCH, WRAP);
+        below.topMargin = dp(28);
+        root.addView(away, below);
 
         dark = new View(this);
         dark.setBackgroundColor(Color.BLACK);
@@ -261,6 +272,7 @@ public class FrameActivity extends Activity {
         if (lockIsFragile())
             main.postDelayed(this::openLock, 1000);     /* it counts only once this is in front */
         running = true;
+        app().screen = this;            /* Home and the icon each have one of their own */
         Keeper.expect(this);
         store.listener = this::storeChanged;
         nextSync = 0;
@@ -269,13 +281,16 @@ public class FrameActivity extends Activity {
         tick();
         app().mqtt.changed(false);      /* whether it is the home screen now */
         showNow();
+        hintAway();
     }
 
     @Override protected void onStop() {
         super.onStop();
         running = false;
-        Keeper.beat = 0;
-        store.listener = null;
+        if (app().screen == this) {     /* or the other one is in front by now */
+            Keeper.beat = 0;
+            store.listener = null;
+        }
         store.saveSeen();
         main.removeCallbacks(tick);
         stopWaiting();
@@ -337,6 +352,12 @@ public class FrameActivity extends Activity {
         String t = store.offlineText();
         offline.setVisibility(t == null ? View.GONE : View.VISIBLE);
         offline.setText(t);
+    }
+
+    /* for some seconds only: it must not burn in */
+    private void hintAway() {
+        away.setVisibility(Keeper.awayUntil(this) == Store.FOR_GOOD ? View.VISIBLE : View.GONE);
+        later(hideAway, 10000);
     }
 
     /** once it is quiet for that long */
@@ -563,6 +584,7 @@ public class FrameActivity extends Activity {
 
     private void hideBar() {
         bar.setVisibility(View.GONE);
+        away.setVisibility(View.GONE);
         barUntil = 0;
     }
 
@@ -580,6 +602,7 @@ public class FrameActivity extends Activity {
         info.setText(store.nameOf(store.showing()) + ": " + store.countFor(w, h) + " photos"
                 + (store.syncing() ? " \u00b7 checking for new ones\u2026" : store.streaming() ? " \u00b7 streaming ahead" : ""));
         bar.setVisibility(View.VISIBLE);
+        hintAway();
         barUntil = now() + 10000;
     }
 
@@ -661,6 +684,7 @@ public class FrameActivity extends Activity {
             if (panel == p)
                 panel = null;
             if (running) {
+                hintAway();
                 albumChanged();
                 nextSync = 0;
             }

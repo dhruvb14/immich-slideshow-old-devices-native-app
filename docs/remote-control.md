@@ -76,7 +76,7 @@ one curl sends nothing.
 | `POST` | `/api/pause`, `/api/resume` | stay on this photo, go on |
 | `POST` | `/api/show` | another album or mix for now, by name or id: `{"album": "Everyone"}`; `{"album": null}` for the default |
 | `POST` | `/api/check` | look for new photos now |
-| `POST` | `/api/restart` | restart the app, not the device |
+| `POST` | `/api/restart` | restart the app, not the device; refused while the frame stays away, as nothing would open it again |
 | `GET`, `POST` | `/api/mqtt` | the settings for [Home Assistant](#home-assistant), as below |
 | `GET` | `/api/log` | `app.log` as text, the last 512 KB |
 
