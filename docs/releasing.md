@@ -4,18 +4,27 @@ Both apps have the version in the file `VERSION`, such as `1.2.3`. On Android it
 is also the version code 10203, so each part stays below 100.
 
 1. Try the new version on a real iPad and Android device, and see that no issue *UI tests
-   fail on main* is open. Change `VERSION` in a pull request and merge it.
+   fail on main* is open.
 2. On GitHub: **Releases**, **Draft a new release**.
-3. **Choose a tag**: type `v` and the version, such as `v1.2.3`, and pick **Create new
+3. **Choose a tag**: type `v` and the new version, such as `v1.2.3`, and pick **Create new
    tag on publish**. The target is `main`.
 4. Title: `Photo Frame 1.2.3`. **Generate release notes** writes the changelog from the
    merged pull requests, to edit as you like. Without any text it is written for you.
-5. **Publish release**.
+5. **Publish release**. Within a minute GitHub opens the pull request *Version 1.2.3*,
+   which changes `VERSION`, and makes the release a draft, without its tag.
+6. Merge that pull request.
 
-GitHub then tests and builds both apps (`.github/workflows/release.yml`) and adds
-`PhotoFrame-1.2.3.apk` and `PhotoFrame-1.2.3-ios9.deb` to the release, some minutes
-later. The *Release* run under **Actions** shows how far it is. It adds nothing when the
-tag and `VERSION` differ, or an APK signed with another key.
+GitHub then tests and builds both apps, and publishes the release with
+`PhotoFrame-1.2.3.apk` and `PhotoFrame-1.2.3-ios9.deb`, some minutes later. The tag is on
+the commit of that merge, so the release has all that was on `main` by then. The *Release*
+run under **Actions** shows how far it is (`.github/workflows/release.yml`). It publishes
+nothing if both builds fail, and no APK signed with another key.
+
+Changed your mind before merging? Close the pull request and delete the draft. A pull
+request of your own that changes `VERSION` releases that version too.
+
+GitHub has to be allowed to open the pull request, once: **Settings**, **Actions**,
+**General**, **Allow GitHub Actions to create and approve pull requests**.
 
 Only one file there? GitHub had no Mac free, or that build failed: open the run and
 press **Re-run failed jobs**. Or build the iPad package on your own Mac with

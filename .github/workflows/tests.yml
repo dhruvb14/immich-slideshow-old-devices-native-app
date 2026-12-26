@@ -26,6 +26,7 @@ jobs:
           fetch-depth: 2        # the commit before is main without the change
       - id: it
         run: git diff --name-only --no-renames HEAD^1 HEAD | .github/affects.sh | tee -a "$GITHUB_OUTPUT"
+      - run: test/release.sh
 
   # GitHub has few Macs, and gives up on a job that waits 15 minutes for one.
   # Each part runs even if the one before failed.
