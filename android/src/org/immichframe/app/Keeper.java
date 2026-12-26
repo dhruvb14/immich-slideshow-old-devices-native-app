@@ -17,7 +17,9 @@ import android.provider.Settings;
 import android.os.SystemClock;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /** Brings the frame back after a crash, a hang, or when it was left.  As the home screen,
@@ -37,6 +39,8 @@ final class Keeper {
 
     /* ---- home screen ---- */
 
+    private static final Intent HOME = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+
     private static ComponentName alias(Context c) { return new ComponentName(c, "org.immichframe.app.Home"); }
 
     static boolean homeEnabled(Context c) {
@@ -44,14 +48,60 @@ final class Keeper {
     }
 
     static void enableHome(Context c, boolean on) {
+        if (on)
+            remember(c);
         c.getPackageManager().setComponentEnabledSetting(alias(c), on ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
                 : PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
     }
 
     /** switched on here, and also picked in Android */
     static boolean isHome(Context c) {
-        ResolveInfo r = c.getPackageManager().resolveActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY);
+        ResolveInfo r = c.getPackageManager().resolveActivity(HOME, PackageManager.MATCH_DEFAULT_ONLY);
         return homeEnabled(c) && r != null && r.activityInfo.packageName.equals(c.getPackageName());
+    }
+
+    /** the other home screens on this device */
+    static List<ResolveInfo> launchers(Context c) {
+        List<ResolveInfo> l = new ArrayList<>();
+        for (ResolveInfo r : c.getPackageManager().queryIntentActivities(HOME, PackageManager.MATCH_DEFAULT_ONLY))
+            if (!r.activityInfo.packageName.equals(c.getPackageName()) && !r.activityInfo.name.endsWith(".FallbackHome"))     /* Android's, while it starts */
+                l.add(r);
+        return l;
+    }
+
+    /** Android does not tell later which one was used before this app */
+    static void remember(Context c) {
+        ResolveInfo now = c.getPackageManager().resolveActivity(HOME, PackageManager.MATCH_DEFAULT_ONLY);
+        for (ResolveInfo r : launchers(c))
+            if (now != null && r.activityInfo.packageName.equals(now.activityInfo.packageName))
+                prefs(c).edit().putString("launcher", r.activityInfo.packageName).apply();
+    }
+
+    /** the one used before, or the only one; null: not known */
+    static ResolveInfo launcher(Context c) {
+        List<ResolveInfo> l = launchers(c);
+        String was = prefs(c).getString("launcher", null);
+        for (ResolveInfo r : l)
+            if (r.activityInfo.packageName.equals(was))
+                return r;
+        return l.size() == 1 ? l.get(0) : null;
+    }
+
+    /** as Android's list of home screens has it */
+    static String name(Context c, ResolveInfo r) {
+        PackageManager pm = c.getPackageManager();
+        return (Build.VERSION.SDK_INT < 29 ? r.loadLabel(pm) : r.activityInfo.applicationInfo.loadLabel(pm)).toString();
+    }
+
+    /** null: the one Android has now, or it asks */
+    static void openLauncher(Context c, ResolveInfo r) {
+        c.startActivity(new Intent(HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).setPackage(r == null ? null : r.activityInfo.packageName));
+    }
+
+    static void giveHomeBack(Context c) {
+        ResolveInfo r = launcher(c);
+        enableHome(c, false);
+        openLauncher(c, r);
     }
 
     /* ---- coming back ---- */

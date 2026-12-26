@@ -16,7 +16,7 @@ import java.util.Locale;
 
 /** As src/Settings.m does for iOS. */
 final class SettingsPanel extends Panel {
-    private TextView storageRow, remoteRow;
+    private TextView storageRow, remoteRow, stayingRow;
     private boolean sure;                       /* about a new token */
     private final Runnable limitSet, build = this::rebuild;
 
@@ -53,10 +53,15 @@ final class SettingsPanel extends Panel {
         return false;
     }
 
-    void scrollTo(boolean storage) {
+    void toStorage() { scrollTo(() -> storageRow); }
+    void toRemote() { scrollTo(() -> remoteRow); }
+    void toStaying() { scrollTo(() -> stayingRow); }
+
+    private interface Row { TextView get(); }       /* as it is by then */
+    private void scrollTo(Row r) {
         scroll.postDelayed(() -> {
             int[] row = new int[2], top = new int[2];
-            (storage ? storageRow : remoteRow).getLocationInWindow(row);
+            r.get().getLocationInWindow(row);
             scroll.getLocationInWindow(top);
             scroll.scrollBy(0, row[1] - top[1] - dp(48));
         }, 600);
@@ -171,12 +176,16 @@ final class SettingsPanel extends Panel {
 
         section("Staying on screen");
         boolean on = Keeper.homeEnabled(frame), home = Keeper.isHome(frame);
-        toggle("Be the home screen", !on ? null : home ? "\u2713 it is" : "Not picked in Android yet: tap here", on, v -> {
+        stayingRow = toggle("Be the home screen", !on ? null : home ? "\u2713 it is" : "Not picked in Android yet: tap here", on, v -> {
             Keeper.enableHome(frame, v != 0);
             if (v != 0)
                 pickHome();
             refresh();
         }, on && !home ? this::pickHome : null);
+        if (home && !Keeper.launchers(frame).isEmpty()) {
+            ResolveInfo r = Keeper.launcher(frame);
+            row("Go back to Android's home screen", r == null ? "Android asks which one" : "Opens " + Keeper.name(frame, r), null, () -> Keeper.giveHomeBack(frame));
+        }
         row("Open another app\u2026", null, null, this::otherApp);
         if (Keeper.canOpenItself() && !home) {
             final long until = Keeper.awayUntil(frame);
@@ -186,7 +195,7 @@ final class SettingsPanel extends Panel {
                 rebuild();
             });
         }
-        footer(home ? "The frame opens after a restart, a crash and with the Home button. To get Android's own home screen back, switch this off."
+        footer(home ? "The frame opens after a restart, a crash and with the Home button. To see Android's own just once, use \u201cOpen another app\u2026\u201d."
                 : Keeper.canOpenItself() ? "The frame comes back after a restart or a crash, and 5 minutes after you leave it. As the home screen it is there at once."
                 : "This version of Android does not let an app open itself. As the home screen, the frame opens after a restart and a crash.");
         homeAssistant();
@@ -194,6 +203,7 @@ final class SettingsPanel extends Panel {
     }
 
     private void pickHome() {
+        Keeper.remember(frame);
         try {
             frame.startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));
         } catch (ActivityNotFoundException e) {         /* then Android asks when Home is pressed */
@@ -207,6 +217,9 @@ final class SettingsPanel extends Panel {
         Collections.sort(apps, new ResolveInfo.DisplayNameComparator(pm));
         Panel p = new Panel(frame, "Open another app", null);
         p.section(null);
+        if (Keeper.isHome(frame))
+            for (final ResolveInfo r : Keeper.launchers(frame))
+                p.row(Keeper.name(frame, r), "Home screen, just this once", null, () -> Keeper.openLauncher(frame, r));
         for (final ResolveInfo r : apps)
             if (!r.activityInfo.packageName.equals(frame.getPackageName()))
                 p.row(r.loadLabel(pm).toString(), null, null, () -> {

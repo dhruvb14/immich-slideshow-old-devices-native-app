@@ -56,8 +56,36 @@ same() { java android/test/ShotDiff.java "$OUT/$1.png" "$OUT/$2.png" "$OUT/x.png
 # These read all of the output: stopping early is an error to "pipefail".
 pid() { { sh_ ps -A 2>/dev/null; sh_ ps; } | awk "/$PKG/ && !p {p = \$2} END {print p}"; }
 calm() { ok "no crash so far" "! sh_ cat /data/data/$PKG/files/app.log | grep -A3 crashed"; }
-front() { sh_ dumpsys activity activities | grep -E "mFocusedActivity|mResumedActivity|topResumedActivity|ResumedActivity:" | grep $PKG >/dev/null; }
+top() { sh_ dumpsys activity activities | grep -E "mFocusedActivity|mResumedActivity|topResumedActivity|ResumedActivity:"; }
+front() { top | grep "${1:-$PKG}/" >/dev/null; }
 within() { local i; for i in $(seq "$1"); do if front && [ "$(pid)" != "${2:-}" ]; then echo "     ($i s)"; return 0; fi; sleep 1; done; return 1; }
+at() {          # at TEXT [switch]: where the last thing is that starts with it, or the switch after it
+	sh_ "cd /data/local/tmp; rm -f ui.xml; uiautomator dump /data/local/tmp/ui.xml > ui.txt 2>&1; cat ui.xml 2>/dev/null" | python3 -c '
+import re, sys, xml.etree.ElementTree as E
+try: all = list(E.fromstring(sys.stdin.read()).iter("node"))
+except E.ParseError: all = []
+at = [i for i, n in enumerate(all) if re.match(sys.argv[1], n.get("text", ""), re.I)][-1:]
+if at and sys.argv[2:]: at = [i for i in range(at[0], len(all)) if all[i].get("checkable") == "true"][:1]
+if at: a, b, c, d = map(int, re.findall(r"\d+", all[at[0]].get("bounds"))); print((a + c) // 2, (b + d) // 2)' "$@"
+}
+tap() {         # tap TEXT [switch]
+	local at
+	for _ in 1 2 3 4 5; do
+		at=$(at "$@")
+		if [ -n "$at" ]; then sh_ input tap "$at"; sleep 2; return; fi
+		sleep 1
+	done
+	echo "FAIL nothing on the screen says: $1"; bad=1
+	# what it says instead, and what was opened last
+	sh_ "cat /data/local/tmp/ui.txt; grep -o 'text=\"[^\"][^\"]*' /data/local/tmp/ui.xml; logcat -d | grep 'START u0'" | tail -60 || true
+}
+key() { sh_ input keyevent "$1"; sleep 2; }
+pick_home() {   # in the list of Android 10 and newer; before, Home asks, unless it still knows
+	if [ "$API" -ge 29 ]; then tap "Photo Frame"
+	else key 3; if front android; then tap "(Use )?Photo Frame"; tap Always; fi; fi
+	key 3
+}
+be_home() { open --es panel staying; sleep 2; tap "Be the home screen" switch; pick_home; }     # as a person does it
 
 # After a restart adb can hang for ever (Android 8), or lose the emulator from its list
 # (Android 16).  An emulator reports to adb only when it starts, so do that for it.
@@ -105,6 +133,25 @@ if [ "${1:-}" = staying ]; then
 		reboot_
 		ok "a restart: opens" "within 120"
 	fi
+
+	# the other home screens: the device's own, and one more
+	sh_ pm disable $PKG/$PKG.Home >/dev/null; key 3
+	own=$(top | sed -n '1s|.* u0 \([^/ ]*\)/.*|\1|p'); echo "     its own: $own"
+	be_home; ok "switched on and picked: the home screen" front
+	open --es panel staying; sleep 2; tap "Go back to Android"; ok "the button goes back to $own" "front $own"
+	key 3; ok "and Home, too" "front $own"
+	bt=$(ls -d "$SDK"/build-tools/[0-9]* | sort -V | tail -1)
+	"$bt/aapt2" link -o "$OUT/x.zip" -I "$(ls "$SDK"/platforms/android-3[4-9]/android.jar | head -1)" --manifest android/test/launcher.xml
+	"$bt/zipalign" -f 4 "$OUT/x.zip" "$OUT/x.apk"
+	"$bt/apksigner" sign --ks ~/.android/debug.keystore --ks-pass pass:android --min-sdk-version 21 "$OUT/x.apk" 2>/dev/null
+	a install -r "$OUT/x.apk" >/dev/null 2>&1; rm -f "$OUT"/x.*
+	be_home; open --es panel staying; sleep 2; tap "Open another app"; tap "Other Home"; ok "another one, just once" "front org.example.launcher"
+	key 3; ok "and Home is still the frame" front
+	open --es panel staying; sleep 2; tap "Go back to Android"; ok "two others: the button goes to the one used before" "front $own"
+	ok "no other crash" "! sh_ cat /data/data/$PKG/files/app.log | grep crashed: | grep -v 'on purpose'"
+	be_home; sh_ pm clear $PKG >/dev/null
+	open --es panel staying; sleep 2; tap "Go back to Android"; ok "two others, none remembered: Android asks" "front android"
+	key 3; sh_ pm uninstall org.example.launcher >/dev/null
 	exit $bad
 fi
 
@@ -138,14 +185,9 @@ server down=0; config 0.4 3600 ''; panel settings streaming; calm
 # the remote control: nothing listens until its switch is tapped
 F=$(a forward tcp:0 tcp:8181); api() { local m=$1 p=$2; shift 2; curl -sk -m 15 -X "$m" -H "Authorization: Bearer $T" "https://127.0.0.1:$F/api/$p" "$@"; }
 photo() { api GET state | tr -d '\n' | sed -n 's/.*"photo" *: *{\([^}]*\)}.*/\1/p'; }
-at() {          # at NAME, of a switch, or the text of a row: where it is
-	sh_ uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1
-	sh_ cat /data/local/tmp/ui.xml | tr '>' '\n' | grep -F "${2:-content-desc}=\"$1\"" | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' | awk 'NR == 1 {print int(($1 + $3) / 2), int(($2 + $4) / 2)}'
-}
-tap() { local xy; xy=$(at "$@" || true); [ -n "$xy" ] || { echo "FAIL no \"$1\" on the screen"; bad=1; return; }; sh_ input tap $xy; }
 config 1000 3600 ''; T=none
 ok "remote control: off at first" "! api GET state >/dev/null && ! sh_ ls /data/data/$PKG/files | grep remote.json >/dev/null"
-open --es panel remote; sleep 3; tap "Control over the network"; sleep 4; open --es panel none; panel remote remote; panel broker broker; panel certificate certificate
+open --es panel remote; sleep 3; tap "Control over the network" switch; sleep 4; open --es panel none; panel remote remote; panel broker broker; panel certificate certificate
 ok "the tap on its switch is not lost" "sh_ ls /data/data/$PKG/files | grep remote.json >/dev/null"
 T=$(sh_ cat /data/data/$PKG/files/remote.json | sed -n 's/.*"token": *"\([^"]*\)".*/\1/p' || true)
 for _ in $(seq 20); do was=$(photo || true); [ -n "$was" ] && break; sleep 0.5; done     # none while the first one loads
@@ -176,24 +218,25 @@ ok "removed from the first broker" "heard '^homeassistant/device/photoframe_[0-9
 ok "one with a certificate of its own is refused" "api GET mqtt | grep 'not trusted by this device' >/dev/null && [ ! -s '$OUT/mqtts' ]"
 P1=$(openssl x509 -in "$OUT/mqtt.crt" -noout -fingerprint -sha256 | sed 's/.*=//')
 ok "and shown, to compare" 'api GET mqtt | grep -i "\"fingerprint\": *\"$(echo "$P1" | tr -d :)\"" >/dev/null'
-open --es panel certificate; sleep 3; tap "Trust this certificate" text; sleep 5; open --es panel none     # it shows an invented one
+open --es panel certificate; sleep 3; tap "Trust this certificate"; sleep 5; open --es panel none     # it shows an invented one
 ok "accepts the one on the screen, not the one the broker shows" "api GET mqtt | grep '\"accepted\": *\"0123456789abcdef' >/dev/null && api GET mqtt | grep 'has changed' >/dev/null && [ ! -s '$OUT/mqtts' ]"
 api POST mqtt -d "{\"accepted\": \"$P1\"}" >/dev/null; M=$OUT/mqtts
 ok "accepted: connects" "heard '/status online' && api GET mqtt | grep '\"trusted\": *\"accepted\"' >/dev/null"
 api POST mqtt -d '{"accepted": null}' >/dev/null; sleep 5
 ok "forgotten: refused again" "api GET mqtt | grep 'not trusted by this device' >/dev/null"
 api POST mqtt -d '{"on": false}' >/dev/null; rm -f "$OUT"/mqtt*
-open --es panel remote; sleep 3; tap "Control over the network"; sleep 2; open --es panel none
+open --es panel remote; sleep 3; tap "Control over the network" switch; sleep 2; open --es panel none
 ok "switched off: nothing listens" "! api GET state >/dev/null"
 a forward --remove "tcp:$F" >/dev/null; calm
 # the list is drawn again while it looks for new photos: not under a finger
-open --es panel storage; sleep 3; now=$(at "Check now" text || true) it=$(at Shuffle || true) lost=0
+open --es panel storage; sleep 3; now=$(at "Check now") it=$(at Shuffle switch) lost=0
 shuffle() { sh_ "grep -o '\"shuffle\":[^,}]*' /data/data/$PKG/files/config.json"; }
 for i in $(seq 15); do
 	was=$(shuffle); sh_ "input tap $now; sleep 0.$((i % 5 + 1)); input swipe $it $it 80; sleep 0.6"
 	[ "$(shuffle)" != "$was" ] || lost=$((lost + 1))
 done
 ok "quick taps in Settings: none of 15 is lost ($lost)" "[ $lost = 0 ]"; open --es panel none; calm
+N=1 config 1000 3600 ''; be_home; panel staying home; calm; sh_ pm disable $PKG/$PKG.Home >/dev/null
 rm -f "$OUT"/x*.png
 
 if [ "${1:-}" = update ]; then
