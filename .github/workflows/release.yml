@@ -1,7 +1,8 @@
 name: Release
 # Publish a release on GitHub's Releases page, with a tag such as v1.2.3.  This makes it a
 # draft and opens a pull request that changes the file VERSION to 1.2.3.  Once that is
-# merged, this tests and builds both apps, and publishes the release with them.
+# merged, this builds both apps, and publishes the release with them.  It does not test
+# them: the pull request did, and it changes nothing but the version.
 # docs/releasing.md has the steps, .github/release.sh does them.
 on:
   release:
@@ -21,7 +22,7 @@ jobs:
     outputs:
       tag: ${{ steps.it.outputs.tag }}        # none: nothing to build yet
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: it
         run: .github/release.sh plan
         env:
@@ -34,10 +35,9 @@ jobs:
     runs-on: macos-15-intel     # the ARM ones (macos-15) are often all taken
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - run: test/run.sh
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: ./package.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-ipad
           path: build/*.deb
@@ -48,8 +48,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - run: android/test/run.sh
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build and sign
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -64,7 +63,7 @@ jobs:
           BT=$(ls -d "$ANDROID_HOME"/build-tools/[0-9]* | sort -V | tail -1)
           "$BT/apksigner" verify --print-certs --min-sdk-version 21 build/android/PhotoFrame.apk | grep -F "$(cat android/release-key.sha256)"
           mv build/android/PhotoFrame.apk "PhotoFrame-$(cat VERSION).apk"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-android
           path: '*.apk'
@@ -83,6 +82,6 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TAG: ${{ needs.plan.outputs.tag }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: gh run download "$GITHUB_RUN_ID" -p 'release-*' -D files
       - run: .github/release.sh publish files/*/*

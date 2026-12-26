@@ -31,7 +31,7 @@ ask() {         # a pull request that changes VERSION to $1
 		else gh api "$R/git/refs" -f ref="refs/heads/$b" -f sha="$main" > /dev/null; fi
 		old=$(gh api "$R/contents/VERSION?ref=$b" -q .sha)
 		gh api -X PUT "$R/contents/VERSION" -f message="Version $1" -f branch="$b" -f sha="$old" -f content="$(echo "$1" | base64)" > /dev/null
-		url=$(gh pr create --base main --head "$b" --title "Version $1" --body "Merge this to release $1. GitHub then tests and builds both apps, and publishes the release with their files and the text you wrote. Until then it is a draft on the Releases page.
+		url=$(gh pr create --base main --head "$b" --title "Version $1" --body "Merge this to release $1. Wait for the checks first: nothing is tested after that. GitHub then builds both apps, and publishes the release with their files and the text you wrote. Until then it is a draft on the Releases page.
 
 No release after all? Close this, and delete the draft.") ||
 			die "the branch $b is ready, but GitHub did not let this open the pull request. Allow it under Settings, Actions, General: Allow GitHub Actions to create and approve pull requests. Then re-run this."
