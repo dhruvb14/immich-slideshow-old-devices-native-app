@@ -51,7 +51,8 @@ picture and a `.diff.png` with the changes in red (on GitHub: the *screens-ios*
 download of the run).
 
 **In a pull request** a changed picture is not a failure. If a second run makes the same
-one, GitHub commits it to the branch and shows it in a comment, before and after: look
+one, GitHub commits it to the branch and shows it in a comment, before and after (one that
+is as before in either run is only a warning): look
 at them before merging, and `git pull` before you go on. The tests of that commit wait
 for an approval; pushing an empty one (`git commit --allow-empty`) starts them without.
 On `main`, and in a pull request from a fork, changed pictures still fail the tests.
