@@ -1,0 +1,36 @@
+# TEMPORARY, not to be merged: finds a crash on Android 14 that only GitHub's machines show
+name: Crash on Android 14
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  kill:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [dbd214f3, a9afd24a, main]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - run: |
+          git checkout -q "$(git rev-parse --verify -q "${{ matrix.ref }}^{commit}" || git rev-parse origin/main)"
+          git log --oneline -1; android/build.sh
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "system-images;android-34;default;x86_64" > /dev/null
+          android/test/emulator.sh 34
+      - run: |
+          P=org.immichframe.app; adb root; sleep 2; adb wait-for-device
+          adb install -r build/android/PhotoFrame.apk; adb logcat -G 8M; adb logcat -c
+          adb shell pm enable $P/$P.Home; sleep 1; adb shell cmd package set-home-activity $P/$P.Home
+          adb shell input keyevent 3; sleep 5
+          for i in $(seq 15); do
+            p=$(adb shell pidof $P | tr -d '\r'); echo "$i: $p"; [ -z "$p" ] || adb shell kill -9 $p; sleep 5
+          done
+          adb shell cat /data/data/$P/files/app.log > app.log || true
+          echo "CRASHES: $(grep -c crashed: app.log)"
+          grep -A35 crashed: app.log | head -80 || true
+          echo ======; adb logcat -d | grep -E "vsync|DisplayEvent|Choreographer|SurfaceFlinger|Skipped|Displayed $P|FATAL" | tail -120

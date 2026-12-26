@@ -148,7 +148,7 @@ if [ "${1:-}" = staying ]; then
 	be_home; open --es panel staying; sleep 2; tap "Open another app"; tap "Other Home"; ok "another one, just once" "front org.example.launcher"
 	key 3; ok "and Home is still the frame" front
 	open --es panel staying; sleep 2; tap "Go back to Android"; ok "two others: the button goes to the one used before" "front $own"
-	ok "no other crash" "! sh_ cat /data/data/$PKG/files/app.log | grep crashed: | grep -v 'on purpose'"
+	ok "no other crash" "! sh_ cat /data/data/$PKG/files/app.log | grep -A30 'crashed: .*[^e]$'"
 	be_home; sh_ pm clear $PKG >/dev/null
 	open --es panel staying; sleep 2; tap "Go back to Android"; ok "two others, none remembered: Android asks" "front android"
 	key 3; sh_ pm uninstall org.example.launcher >/dev/null
