@@ -154,18 +154,6 @@ On 9.3.5 and 9.3.6 Carbon's jailbreak is gone after a restart until you add the
 
 The iPad's passwords are still the ones everyone knows: do not skip step 3 below.
 
-#### Optional: Let's Encrypt
-
-Only if your photo server uses a Let's Encrypt certificate **and** you skipped
-"Install certs" in jailbreak step 1; that profile already includes Let's Encrypt's root.
-
-1. In Safari on the iPad open <https://letsencrypt.org/certs/isrgrootx1.der>
-   (ISRG Root X1). If the page does not load, mail yourself the file or serve it
-   over plain `http://` from your network.
-2. Install the profile it opens. It is listed in Settings > General > Profiles.
-
-The server must also offer TLS 1.2. With plain `http://` none of this is needed.
-
 #### About the certificates
 
 "Install certs" is a profile called *Hanabi's Updated Root CA's*. When checked in
@@ -368,10 +356,10 @@ broker, and it appears there as a device. Both: [docs/remote-control.md](docs/re
 
 - **"no photo list there":** the address opens something else, such as a login page.
 - **"certificate" or "secure connection" errors under a source:** check the device's
-  date and the server's certificate. On an iPad, install the certificates from
-  the [jailbreak's step 1](#step-1-jailbreak-the-ipad), or Let's Encrypt's alone (same place).
-  Android needs nothing for Let's Encrypt: the app brings the root certificate that
-  versions before 7.1 lack.
+  date and the server's certificate. On an iPad, "Install certs" in the
+  [jailbreak's step 1](#step-1-jailbreak-the-ipad) must be done. On Android there is
+  nothing to install for Let's Encrypt, not even on Android 5: the app brings its root
+  certificate.
 
 **iPad**
 
