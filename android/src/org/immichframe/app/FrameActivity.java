@@ -272,6 +272,7 @@ public class FrameActivity extends Activity {
         if (lockIsFragile())
             main.postDelayed(this::openLock, 1000);     /* it counts only once this is in front */
         running = true;
+        app().screen = this;            /* Home and the icon each have one of their own */
         Keeper.expect(this);
         store.listener = this::storeChanged;
         nextSync = 0;
@@ -286,8 +287,10 @@ public class FrameActivity extends Activity {
     @Override protected void onStop() {
         super.onStop();
         running = false;
-        Keeper.beat = 0;
-        store.listener = null;
+        if (app().screen == this) {     /* or the other one is in front by now */
+            Keeper.beat = 0;
+            store.listener = null;
+        }
         store.saveSeen();
         main.removeCallbacks(tick);
         stopWaiting();

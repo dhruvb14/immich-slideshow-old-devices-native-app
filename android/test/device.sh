@@ -249,6 +249,7 @@ api POST mqtt -d '{"accepted": null}' >/dev/null; sleep 5
 ok "forgotten: refused again" "api GET mqtt | grep 'not trusted by this device' >/dev/null"
 api POST mqtt -d '{"on": false}' >/dev/null; rm -f "$OUT"/mqtt*
 be_home; open --es panel staying; sleep 2; tap "Stay away until"; open --es panel none; sleep 5; old=$(pid)
+ok "opened from its icon after it was the home screen: known to be on screen" '[ -n "$(photo)" ] && api POST next | grep ok >/dev/null'
 ok "told to stay away: does not restart, as nothing would open it again" "api POST restart | grep 'told to stay away' >/dev/null && sleep 3 && [ '$old' = \"\$(pid)\" ]"
 open --es panel staying; sleep 2; tap "Bring the frame back"; pick_home; sh_ pm disable $PKG/$PKG.Home >/dev/null
 open --es panel remote; sleep 3; tap "Control over the network" switch; sleep 2; open --es panel none
