@@ -28,11 +28,15 @@ On GitHub there are two workflows:
   failure opens the issue *UI tests fail on main*, brought up to date every night and
   closed when they pass. Also by hand (**Actions**, **UI tests**, **Run workflow**), and
   in a pull request that gets the label `ui-tests`. GitHub's machines are slow, so a test
-  whose picture differs runs twice, and only what differs both times counts.
+  whose picture differs runs twice, and only what differs both times counts. A commit
+  that has passed once, at night or by hand, is not tested again: the run only says which
+  one passed it (and closes the issue). By hand, tick **again** to test it all the same.
 
 GitHub keeps the built apps and the pictures as downloads. It has few Macs: a job that
-waited 15 minutes for one is cancelled, which is not a failed test; run it again. It
-also stops nightly runs after 60 days without a commit; **Actions** then has a button
+waited 15 minutes for one is cancelled, which is not a failed test. For the UI tests,
+**Retry** (`retry.yml`) then runs what got no machine again, 4 tries in all, and the
+issue is only opened after the last; elsewhere, run it again. A failed test is never
+run again this way. GitHub also stops nightly runs after 60 days without a commit; **Actions** then has a button
 to go on.
 
 The Android versions are 5.0, 6, 7.1, 8.0, 10, 12, 14 and 16, listed in

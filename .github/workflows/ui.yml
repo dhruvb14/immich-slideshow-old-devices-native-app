@@ -3,12 +3,18 @@
 # so not for every push but
 #   every night on main     a failure opens an issue, which closes when they pass again
 #   by hand                 Actions, UI tests, Run workflow; such as before a release
+# Neither tests a commit that has passed already; by hand, tick "again" to do it all the same.
 #   in a pull request       when it gets the label "ui-tests"; changed pictures are added to it
 name: UI tests
 on:
   schedule:
     - cron: '23 8 * * *'
   workflow_dispatch:
+    inputs:
+      again:
+        description: Test even if this commit has passed already
+        type: boolean
+        default: false
   pull_request:
     types: [labeled]
 concurrency:
@@ -26,7 +32,11 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.label.name == 'ui-tests'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read             # the earlier runs
     outputs:
+      passed: ${{ steps.it.outputs.passed }}
       ipad: ${{ steps.it.outputs.ipad }}
       android: ${{ steps.it.outputs.android }}
     steps:
@@ -34,7 +44,18 @@ jobs:
         with:
           fetch-depth: 2        # the commit before is main without the change
       - id: it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGAIN: ${{ inputs.again }}
         run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ] && [ "$GITHUB_REF" = refs/heads/main ] && [ "$AGAIN" != true ]; then
+            earlier=$(.github/passed.sh)
+            if [ -n "$earlier" ]; then
+              echo "::notice::this commit has passed already: $earlier"
+              printf 'passed=true\nipad=false\nandroid=false\n' >> "$GITHUB_OUTPUT"
+              exit
+            fi
+          fi
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then git diff --name-only --no-renames HEAD^1 HEAD; else echo everything; fi \
             | .github/affects.sh | tee -a "$GITHUB_OUTPUT"
 
@@ -103,6 +124,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read             # what the other jobs made
+      checks: read              # why one did not run
       contents: write
       pull-requests: write
     env:
@@ -115,15 +137,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-      - run: |
+      - id: retry               # .github/workflows/retry.yml: then the next try adds them
+        run: |
+          if [ "$GITHUB_RUN_ATTEMPT" -lt 4 ] && .github/nomachine.sh "$GITHUB_RUN_ID"; then echo "to=come" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.retry.outputs.to != 'come'
+        run: |
           mkdir "$RUNNER_TEMP/changed"
           names=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" -q '.artifacts[].name | select(startswith("pictures-"))')
           for name in $names; do
             gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "$name" -D "$RUNNER_TEMP/changed"
           done
-      - run: .github/pictures.sh "$RUNNER_TEMP/changed"
+      - if: steps.retry.outputs.to != 'come'
+        run: .github/pictures.sh "$RUNNER_TEMP/changed"
       - name: Take the label off, so that it can be put on again
-        if: "!cancelled()"
+        if: "!cancelled() && steps.retry.outputs.to != 'come'"
         run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/ui-tests" --silent || true
 
   # One issue for as long as they fail
@@ -134,11 +161,14 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      checks: read
       contents: read
       issues: write
     env:
       GH_TOKEN: ${{ github.token }}
-      RESULT: ${{ needs.affects.result == 'success' && needs.ipad.result == 'success' && needs.device.result == 'success' && 'success' || 'failure' }}
+      RESULT: ${{ needs.affects.result == 'success' && (needs.affects.outputs.passed == 'true' || needs.ipad.result == 'success' && needs.device.result == 'success') && 'success' || 'failure' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: .github/report.sh
+      - run: |          # no issue while retry.yml has another try to come
+          if [ "$RESULT" != success ] && [ "$GITHUB_RUN_ATTEMPT" -lt 4 ] && .github/nomachine.sh "$GITHUB_RUN_ID"; then exit; fi
+          .github/report.sh
