@@ -43,7 +43,7 @@ the checks have ended, `git pull`; if there is such a commit:
 ## When GitHub has no Mac free
 
 It cancels a job that waited 15 minutes ("not acquired by Runner"). That is not a
-failed test: `gh run rerun RUN --failed`. If it still gets none, the PR can be merged on
+failed test: `gh run rerun RUN --failed` (the UI tests do that themselves, `retry.yml`). If it still gets none, the PR can be merged on
 the local run. Say so in a comment on the PR: the commit, and the last line of
 `test/all.sh` run on exactly that commit. Never for a job that ran and failed.
 
